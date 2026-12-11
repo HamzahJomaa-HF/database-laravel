@@ -533,6 +533,12 @@ Route::prefix('activity-users')->name('activity-users.')->group(function () {
         Route::middleware(['hasPermission:Financials.view,Financials.manage,Financials.full'])
             ->get('/medical/hospital', [FinancialController::class, 'hospitalIndex'])->name('medical.hospital');
 
+        // medical create popup: User Directory lookup + store (medicine / hospital)
+        Route::middleware(['hasPermission:Financials.create,Financials.manage,Financials.full'])
+            ->get('/medical/users/search', [FinancialController::class, 'medicalUserSearch'])->name('medical.users.search');
+        Route::middleware(['hasPermission:Financials.create,Financials.manage,Financials.full'])
+            ->post('/medical', [FinancialController::class, 'storeMedical'])->name('medical.store');
+
         // create form + store
         Route::middleware(['hasPermission:Financials.create,Financials.manage,Financials.full'])
             ->get('/create', [FinancialController::class, 'create'])->name('create');

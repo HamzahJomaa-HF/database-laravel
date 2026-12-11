@@ -504,6 +504,18 @@
         <div class="d-flex justify-content-between align-items-center mb-4">
             <h4 class="page-title">Medicine Financial Records</h4>
             <div class="action-buttons">
+                @php
+                    $emp = auth()->guard('employee')->user();
+                    $canCreateMedical = $emp && ($emp->hasFullAccess()
+                        || $emp->hasPermission('Financials', 'create')
+                        || $emp->hasPermission('Financials', 'manage')
+                        || $emp->hasPermission('Financials', 'full'));
+                @endphp
+                @if($canCreateMedical)
+                    <button type="button" class="btn btn-success me-2" onclick="openCreateMedicalModal()">
+                        <i class="fas fa-plus me-1"></i> Add Medicine Record
+                    </button>
+                @endif
                 <a href="{{ route('financials.visualization') }}" class="btn btn-outline-primary me-2" style="background-color:white;border-color:#7c3aed;color:#7c3aed;">
                     <i class="fas fa-chart-pie me-1"></i> Visualization
                 </a>
@@ -753,6 +765,10 @@
         </div>
     </div>
 </div>
+
+@if($canCreateMedical)
+    @include('financials.medical._create_modal', ['medicationType' => 'medicine'])
+@endif
 
 <script>
     let currentFinancialId   = null;

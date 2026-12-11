@@ -22,9 +22,19 @@ use App\Exports\ActivitiesExport;
 use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Mail;
+use App\Mail\ActivityCreatedMail;
 
 class ActivityController extends Controller
 {
+    /**
+     * Fixed recipients for the "activity created" notification email.
+     * Add more addresses here as needed.
+     */
+    private const ACTIVITY_CREATED_RECIPIENTS = [
+        'aya.a@hariri-foundation.org',
+    ];
+
     /**
      * Display a listing of activities.
      */
@@ -35,6 +45,7 @@ class ActivityController extends Controller
 
         // Scope activities to the logged-in employee's own focal-point assignments,
         // unless they are an admin/super admin (who see everything).
+        /** @var \App\Models\Employee|null $employee */
         $employee = Auth::guard('employee')->user();
         if ($employee && !$employee->hasFullAccess()) {
             $query->whereHas('focalPoints', function ($q) use ($employee) {
@@ -195,6 +206,11 @@ class ActivityController extends Controller
                 $validated['activity_id'] = (string) Str::uuid();
             }
 
+            $creator = Auth::guard('employee')->user();
+            if ($creator) {
+                $validated['created_by'] = $creator->employee_id;
+            }
+
             $activity = Activity::create($validated);
 
             // Handle Projects
@@ -278,6 +294,16 @@ class ActivityController extends Controller
             }
 
             DB::commit();
+
+            try {
+                Mail::to(self::ACTIVITY_CREATED_RECIPIENTS)->send(new ActivityCreatedMail(
+                    $activity,
+                    $creator ? $creator->full_name : 'Unknown',
+                    route('activities.edit', $activity->activity_id)
+                ));
+            } catch (\Exception $mailException) {
+                Log::error('Failed to send activity-created email: ' . $mailException->getMessage());
+            }
 
             return redirect()->route('activities.index')
                 ->with('success', 'Activity created successfully.');

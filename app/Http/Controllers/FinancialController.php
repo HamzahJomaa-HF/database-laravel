@@ -6,13 +6,43 @@ use App\Models\ActivityFinancial;
 use App\Models\Activity;
 use App\Models\User;
 use App\Models\Cop;
+use App\Support\Concerns\NormalizesPhoneForMatching;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class FinancialController extends Controller
 {
+    use NormalizesPhoneForMatching;
+
+    /**
+     * The financial_data fields shown in the medicine / hospital edit popup.
+     * The create popup uses the same list so a newly created record has
+     * exactly the same shape as one being edited (and as one imported).
+     */
+    public const MEDICAL_FIELDS = [
+        'medicine' => [
+            'disease_type'                            => 'text',
+            'invoice_number'                          => 'text',
+            'location'                                => 'text',
+            'medicine_cost'                           => 'number',
+            'assistance_cost_after_pharmacy_discount' => 'number',
+            'discount_percentage'                     => 'number',
+        ],
+        'hospital' => [
+            'operation_type'     => 'text',
+            'description'        => 'text',
+            'location'           => 'text',
+            'operation_cost'     => 'number',
+            'medical_assistance' => 'number',
+            'residual_amount'    => 'number',
+            'covered_percentage' => 'number',
+            'other_assistance'   => 'text',
+        ],
+    ];
+
     /**
      * Splits a typed search phrase into words and requires each word to match
      * somewhere among the given columns — so a full name or multi-word title
@@ -526,6 +556,216 @@ class FinancialController extends Controller
     }
 
     /**
+     * Search the User Directory for the beneficiary picker in the medical
+     * create popup. Every typed word must match one of the name / phone /
+     * email columns, so "John Smith" finds first_name=John last_name=Smith.
+     */
+    public function medicalUserSearch(Request $request)
+    {
+        $term = trim((string) $request->get('q', ''));
+        if (mb_strlen($term) < 2) {
+            return response()->json(['data' => []]);
+        }
+
+        $query = User::query();
+        $this->applyMultiWordLike(
+            $query,
+            ['first_name', 'middle_name', 'last_name', 'phone_number', 'email'],
+            $term
+        );
+
+        $users = $query->orderBy('first_name')
+            ->limit(20)
+            ->get(['user_id', 'first_name', 'middle_name', 'last_name', 'phone_number', 'email', 'dob'])
+            ->map(fn (User $u) => [
+                'user_id'      => $u->user_id,
+                'full_name'    => trim(implode(' ', array_filter([$u->first_name, $u->middle_name, $u->last_name]))),
+                'phone_number' => $u->phone_number,
+                'email'        => $u->email,
+                'dob'          => $u->dob ? date('Y-m-d', strtotime($u->dob)) : null,
+            ]);
+
+        return response()->json(['data' => $users]);
+    }
+
+    /**
+     * Create a medicine or hospital record from the create popup. The
+     * beneficiary is either picked from the User Directory (user_id), or
+     * typed in as a new person — in which case an existing user with the
+     * same full name + phone (+ dob when given) is reused instead of
+     * creating a duplicate, and only if none exists a new user is created.
+     */
+    public function storeMedical(Request $request)
+    {
+        $medicationType = $request->input('medication_type');
+        $fieldDefs = self::MEDICAL_FIELDS[$medicationType] ?? [];
+
+        $rules = [
+            'medication_type' => ['required', Rule::in(array_keys(self::MEDICAL_FIELDS))],
+            'activity_id'     => 'required|uuid|exists:activities,activity_id',
+            'user_mode'       => ['required', Rule::in(['existing', 'new'])],
+            'user_id'         => 'required_if:user_mode,existing|nullable|uuid|exists:users,user_id',
+
+            'new_user.first_name'   => 'required_if:user_mode,new|nullable|string|max:255',
+            'new_user.middle_name'  => 'required_if:user_mode,new|nullable|string|max:255',
+            'new_user.last_name'    => 'required_if:user_mode,new|nullable|string|max:255',
+            'new_user.phone_number' => 'required_if:user_mode,new|nullable|string|max:20',
+            'new_user.dob'          => 'nullable|date',
+            'new_user.email'        => 'nullable|email|max:255',
+            'new_user.gender'       => ['nullable', Rule::in(['Male', 'Female', 'Other'])],
+
+            'amount'         => 'nullable|numeric|min:0',
+            'payment_status' => ['nullable', Rule::in(['pending', 'partial', 'paid', 'overdue'])],
+            'tx_date'        => 'nullable|date',
+            'notes'          => 'nullable|string',
+            'financial_data' => 'nullable|array',
+        ];
+        foreach ($fieldDefs as $key => $type) {
+            $rules["financial_data.$key"] = $type === 'number' ? 'nullable|numeric' : 'nullable|string|max:2000';
+        }
+
+        $validated = $request->validate($rules, [], [
+            'new_user.first_name'   => 'first name',
+            'new_user.middle_name'  => 'middle name',
+            'new_user.last_name'    => 'last name',
+            'new_user.phone_number' => 'phone number',
+            'new_user.dob'          => 'date of birth',
+            'new_user.email'        => 'email',
+            'user_id'               => 'user',
+            'activity_id'           => 'activity',
+        ]);
+
+        // Only keep the fields that belong to this medication type, in the
+        // same order as the edit popup, with numbers stored as numbers.
+        $financialData = ['medication_type' => $medicationType];
+        foreach ($fieldDefs as $key => $type) {
+            $value = $validated['financial_data'][$key] ?? null;
+            if ($value === null || $value === '') {
+                continue;
+            }
+            $financialData[$key] = $type === 'number' ? (float) $value : trim($value);
+        }
+
+        try {
+            DB::beginTransaction();
+
+            [$user, $userStatus] = $validated['user_mode'] === 'existing'
+                ? [User::findOrFail($validated['user_id']), 'existing']
+                : $this->findOrCreateMedicalUser($validated['new_user'] ?? []);
+
+            $financial = ActivityFinancial::create([
+                'activity_id'    => $validated['activity_id'],
+                'user_id'        => $user->user_id,
+                'financial_type' => 'medical',
+                'amount'         => $validated['amount'] ?? null,
+                'payment_status' => $validated['payment_status'] ?? 'pending',
+                'tx_date'        => $validated['tx_date'] ?? null,
+                'financial_data' => $financialData,
+                'notes'          => $validated['notes'] ?? null,
+            ]);
+
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Failed to create medical financial record: ' . $e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to create record: ' . $e->getMessage(),
+            ], 500);
+        }
+
+        $fullName = trim("{$user->first_name} {$user->last_name}");
+        $message = ucfirst($medicationType) . ' record created successfully' . match ($userStatus) {
+            'created' => " — new user \"{$fullName}\" was added to the User Directory.",
+            'matched' => " — linked to existing user \"{$fullName}\" from the User Directory.",
+            default   => " for \"{$fullName}\".",
+        };
+
+        session()->flash('success', $message);
+
+        return response()->json([
+            'success'     => true,
+            'message'     => $message,
+            'user_status' => $userStatus,
+            'data'        => $financial->load(['activity', 'user']),
+        ], 201);
+    }
+
+    /**
+     * Reuse an existing User Directory entry when the typed person matches
+     * one (same first/middle/last name, same phone once normalized, and the
+     * same dob when both sides have one); otherwise create the user with the
+     * same defaults the User Directory create form uses.
+     *
+     * @return array{0: User, 1: 'matched'|'created'}
+     */
+    private function findOrCreateMedicalUser(array $data): array
+    {
+        $first  = trim($data['first_name']);
+        $middle = trim($data['middle_name']);
+        $last   = trim($data['last_name']);
+        $phone  = trim($data['phone_number']);
+        $dob    = !empty($data['dob']) ? date('Y-m-d', strtotime($data['dob'])) : null;
+
+        $phoneCore = $this->normalizePhoneCore($phone);
+
+        $match = User::where('first_name', 'ilike', $first)
+            ->where('middle_name', 'ilike', $middle)
+            ->where('last_name', 'ilike', $last)
+            ->get()
+            ->first(function (User $candidate) use ($phoneCore, $dob) {
+                if ($phoneCore === null || $this->normalizePhoneCore($candidate->phone_number) !== $phoneCore) {
+                    return false;
+                }
+                if ($dob && $candidate->dob && date('Y-m-d', strtotime($candidate->dob)) !== $dob) {
+                    return false;
+                }
+                return true;
+            });
+
+        if ($match) {
+            // Fill in details the directory entry is missing, never overwrite.
+            $dirty = false;
+            if ($dob && empty($match->dob)) { $match->dob = $dob; $dirty = true; }
+            if (!empty($data['email']) && empty($match->email)
+                && !User::where('email', strtolower(trim($data['email'])))->exists()) {
+                $match->email = strtolower(trim($data['email']));
+                $dirty = true;
+            }
+            if ($dirty) {
+                $match->save();
+            }
+            return [$match, 'matched'];
+        }
+
+        $email = !empty($data['email']) ? strtolower(trim($data['email'])) : null;
+        if ($email && User::where('email', $email)->exists()) {
+            throw new \Exception("The email {$email} already belongs to another user in the User Directory. Pick that user instead, or leave the email empty.");
+        }
+
+        // Same NOT NULL defaults as UserController@store.
+        $user = User::create([
+            'first_name'          => $first,
+            'middle_name'         => $middle,
+            'last_name'           => $last,
+            'phone_number'        => $phone,
+            'dob'                 => $dob,
+            'email'               => $email,
+            'gender'              => $data['gender'] ?? 'Other',
+            'is_high_profile'     => false,
+            'scope'               => 'National',
+            'position_1'          => 'Not Specified',
+            'organization_1'      => 'Not Specified',
+            'organization_type_1' => 'Private Sector',
+            'status_1'            => 'Active',
+            'address'             => 'Not Provided',
+        ]);
+
+        return [$user, 'created'];
+    }
+
+    /**
      * PowerBI-style visualization dashboard for financials
      */
     public function visualization(Request $request)
@@ -684,10 +924,10 @@ class FinancialController extends Controller
             ->filter()
             ->values();
 
-        $activities = Activity::orderBy('activity_title_en')->limit(100)->get();
-        $users = User::orderBy('first_name')->limit(100)->get();
+        // Full activity list for the "Add Medicine Record" popup.
+        $activities = Activity::orderBy('activity_title_en')->get(['activity_id', 'activity_title_en', 'activity_title_ar']);
 
-        return view('financials.medical.medicine', compact('financials', 'activities', 'users', 'diseaseTypes'));
+        return view('financials.medical.medicine', compact('financials', 'activities', 'diseaseTypes'));
     }
 
     /**
@@ -744,9 +984,9 @@ class FinancialController extends Controller
             ->filter()
             ->values();
 
-        $activities = Activity::orderBy('activity_title_en')->limit(100)->get();
-        $users = User::orderBy('first_name')->limit(100)->get();
+        // Full activity list for the "Add Hospital Record" popup.
+        $activities = Activity::orderBy('activity_title_en')->get(['activity_id', 'activity_title_en', 'activity_title_ar']);
 
-        return view('financials.medical.hospital', compact('financials', 'activities', 'users', 'operationTypes'));
+        return view('financials.medical.hospital', compact('financials', 'activities', 'operationTypes'));
     }
 }

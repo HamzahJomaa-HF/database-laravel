@@ -61,7 +61,7 @@ class Activity extends Model
         'operational_support',
         'venue',
        'maximum_capacity',
-        
+        'created_by',
     ];
 
     protected $casts = [
@@ -99,6 +99,14 @@ class Activity extends Model
                 $activity->external_id = sprintf("ACT_%s_%s_%03d", $year, $month, $lastNumber + 1);
             }
         });
+    }
+
+    /**
+     * Employee who created this activity
+     */
+    public function creator()
+    {
+        return $this->belongsTo(Employee::class, 'created_by', 'employee_id');
     }
 
     /**
