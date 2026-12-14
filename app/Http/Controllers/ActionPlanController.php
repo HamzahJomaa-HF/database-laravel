@@ -84,14 +84,14 @@ class ActionPlanController extends Controller
         if ($request->filled('title')) {
             $searchTerm = '%' . $request->input('title') . '%';
             $query->where(function ($q) use ($searchTerm) {
-                $q->where('title', 'LIKE', $searchTerm)
-                  ->orWhere('external_id', 'LIKE', $searchTerm);
+                $q->where('title', 'ILIKE', $searchTerm)
+                  ->orWhere('external_id', 'ILIKE', $searchTerm);
             });
         }
 
-        // External ID exact match
+        // External ID (partial, case-insensitive)
         if ($request->filled('external_id')) {
-            $query->where('external_id', $request->input('external_id'));
+            $query->where('external_id', 'ILIKE', '%' . trim($request->input('external_id')) . '%');
         }
 
         // Import date range
@@ -112,9 +112,10 @@ class ActionPlanController extends Controller
             $query->whereDate('end_date', '<=', $request->input('plan_end_date'));
         }
 
-        // Component filter (if you have component_id in action_plans)
+        // Component filter — components point to their action plan (rp_components.action_plan_id)
         if ($request->filled('rp_components_id')) {
-            $query->where('component_id', $request->input('rp_components_id'));
+            $query->whereIn('action_plan_id', \App\Models\RpComponent::where('rp_components_id', $request->input('rp_components_id'))
+                ->select('action_plan_id'));
         }
 
         // Deleted date range filter (for trash view)

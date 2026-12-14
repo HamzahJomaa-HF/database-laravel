@@ -56,6 +56,23 @@ trait NormalizesPhoneForMatching
     }
 
     /**
+     * Filter a query on a phone column by digits only, ignoring spaces, "+",
+     * and the 00 / 961 / leading-0 prefixes — so "70123456", "070 123 456"
+     * and "+961 70 123 456" all find the same stored number.
+     */
+    protected function applyPhoneDigitsFilter($query, string $column, ?string $input): void
+    {
+        $core = $this->normalizePhoneCore($input);
+
+        if ($core === null) {
+            $query->where($column, 'ilike', '%' . trim((string) $input) . '%');
+            return;
+        }
+
+        $query->whereRaw("regexp_replace(COALESCE({$column}, ''), '\\D', '', 'g') LIKE ?", ["%{$core}%"]);
+    }
+
+    /**
      * Looks up a user by normalized phone core using a lazily-built, per-run
      * index (users.phone_number => normalized core) instead of an exact DB
      * match, so equivalent formats resolve to the same person regardless of

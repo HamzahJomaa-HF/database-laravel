@@ -31,7 +31,7 @@
                             <li><strong>end_date</strong> - End date in YYYY-MM-DD format (optional)</li>
                             <li><strong>venue</strong> - Venue location (optional)</li>
                             <li><strong>content_network</strong> - Content network (optional)</li>
-                            <li><strong>maximum_capacity</strong> - Maximum capacity (optional)</li>
+                            <li><strong>maximum_capacity</strong> - Estimated number of participants (optional)</li>
                             <li><strong>operational_support</strong> - Comma-separated values (optional)</li>
                             
                         </ul>

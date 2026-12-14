@@ -61,13 +61,15 @@ class Activity extends Model
         'operational_support',
         'venue',
        'maximum_capacity',
-        
+        'created_by',
+        'implementation_focal_point_id',
+        'reporting_focal_point_id',
     ];
 
     protected $casts = [
         'start_date' => 'date',
         'end_date'   => 'date',
-        'operational_support' => 'array', // json <-> array
+        // operational_support: see the accessor/mutator below (handles legacy double-encoded JSON)
          'projects' => 'array',
         'rp_activities' => 'array', 
         'focal_points' => 'array',
@@ -99,6 +101,61 @@ class Activity extends Model
                 $activity->external_id = sprintf("ACT_%s_%s_%03d", $year, $month, $lastNumber + 1);
             }
         });
+    }
+
+    /**
+     * Turn a stored/submitted operational_support value into an array.
+     * Older records were saved JSON-encoded twice (the controller encoded,
+     * then the 'array' cast encoded again), so decode until it's an array.
+     */
+    public static function normalizeOperationalSupport($value): array
+    {
+        for ($i = 0; $i < 3 && is_string($value); $i++) {
+            $decoded = json_decode($value, true);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                return [];
+            }
+            $value = $decoded;
+        }
+
+        return is_array($value) ? $value : [];
+    }
+
+    /** Always read operational_support as an array of checkbox key => value. */
+    public function getOperationalSupportAttribute($value): array
+    {
+        return self::normalizeOperationalSupport($value);
+    }
+
+    /** Always store operational_support as single-encoded JSON (or null when empty). */
+    public function setOperationalSupportAttribute($value): void
+    {
+        $array = self::normalizeOperationalSupport($value);
+        $this->attributes['operational_support'] = $array ? json_encode($array) : null;
+    }
+
+    /**
+     * Implementation Focal Point: responsible for implementing / executing the activity in the field.
+     */
+    public function implementationFocalPoint()
+    {
+        return $this->belongsTo(Employee::class, 'implementation_focal_point_id', 'employee_id');
+    }
+
+    /**
+     * Reporting Focal Point: responsible for documenting and submitting the activity report.
+     */
+    public function reportingFocalPoint()
+    {
+        return $this->belongsTo(Employee::class, 'reporting_focal_point_id', 'employee_id');
+    }
+
+    /**
+     * Employee who created this activity
+     */
+    public function creator()
+    {
+        return $this->belongsTo(Employee::class, 'created_by', 'employee_id');
     }
 
     /**

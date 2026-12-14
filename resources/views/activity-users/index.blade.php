@@ -1286,9 +1286,8 @@ if (venueFilter) {
                         alert('The "to" date must be on or after the "from" date.');
                         return;
                     }
-                    if ((from && to) || (!from && !to)) {
-                        applyFilters();
-                    }
+                    // Either date on its own is a valid filter (from-only / to-only)
+                    applyFilters();
                 });
             });
             

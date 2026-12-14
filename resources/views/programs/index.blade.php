@@ -483,11 +483,22 @@
                     <div class="filters-container" style="margin-top: 0.5rem;">
                         <select class="filter-select" id="programTypeFilter">
                             <option value="">All Program Types</option>
-                            <option value="Center" {{ request('program_type') == 'Center' ? 'selected' : '' }}>Center</option>
-                            <option value="Flagship" {{ request('program_type') == 'Flagship' ? 'selected' : '' }}>Flagship</option>
-                            <option value="Local Program" {{ request('program_type') == 'Local Program' ? 'selected' : '' }}>Local Program</option>
-                            <option value="Center Program" {{ request('program_type') == 'Center Program' ? 'selected' : '' }}>Center Program</option>
-                            <option value="Sub-Program" {{ request('program_type') == 'Sub-Program' ? 'selected' : '' }}>Sub-Program</option>
+                            @foreach($programTypes as $programType)
+                                <option value="{{ $programType }}" {{ request('program_type') == $programType ? 'selected' : '' }}>{{ $programType }}</option>
+                            @endforeach
+                        </select>
+
+                        <select class="filter-select" id="typeFilter">
+                            <option value="">Centers &amp; Programs</option>
+                            <option value="Center" {{ request('type') == 'Center' ? 'selected' : '' }}>Centers only</option>
+                            <option value="Program" {{ request('type') == 'Program' ? 'selected' : '' }}>Programs only</option>
+                        </select>
+
+                        <select class="filter-select" id="parentProgramFilter">
+                            <option value="">All Parents</option>
+                            @foreach($parentPrograms as $parent)
+                                <option value="{{ $parent->program_id }}" {{ request('parent_program_id') == $parent->program_id ? 'selected' : '' }}>{{ $parent->name }}</option>
+                            @endforeach
                         </select>
 
                         <button class="btn-outline" onclick="resetFilters()">
@@ -727,6 +738,10 @@
         });
         
         programTypeFilter.addEventListener('change', applyFilters);
+        const typeFilter = document.getElementById('typeFilter');
+        const parentProgramFilter = document.getElementById('parentProgramFilter');
+        typeFilter.addEventListener('change', applyFilters);
+        parentProgramFilter.addEventListener('change', applyFilters);
         
         function applyFilters() {
             const params = new URLSearchParams();
@@ -737,6 +752,14 @@
             
             if (programTypeFilter.value) {
                 params.set('program_type', programTypeFilter.value);
+            }
+
+            if (typeFilter.value) {
+                params.set('type', typeFilter.value);
+            }
+
+            if (parentProgramFilter.value) {
+                params.set('parent_program_id', parentProgramFilter.value);
             }
             
             // Keep per_page if exists

@@ -50,7 +50,7 @@
                                     <td style="border:1px solid #555;">{{ $activity->venue }}</td>
                                 </tr>
                                 <tr>
-                                    <td style="border:1px solid #555;">Maximum Capacity</td>
+                                    <td style="border:1px solid #555;">Estimated Number of Participants</td>
                                     <td style="border:1px solid #555;">{{ $activity->maximum_capacity }}</td>
                                 </tr>
                             </table>

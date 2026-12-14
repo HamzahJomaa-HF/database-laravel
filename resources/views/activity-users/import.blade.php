@@ -208,7 +208,26 @@
                             <div class="form-text mt-2">
                                 <i class="bi bi-file-excel me-1"></i>
                                 Supported formats: CSV, Excel (.xlsx, .xls)<br>
-                                
+                                Columns are matched by name, so their order does not matter
+                                (header case and spaces are ignored). Only <code>first_name</code> and
+                                <code>last_name</code> are required.
+                            </div>
+
+                            <div class="mt-3 p-3 bg-light border rounded">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="fw-semibold small">
+                                        <i class="bi bi-table me-1"></i>Import structure
+                                        ({{ count(\App\Http\Controllers\ActivityUserController::IMPORT_COLUMNS) }} columns)
+                                    </span>
+                                    <a href="{{ route('activity-users.download-template') }}" class="btn btn-sm btn-success">
+                                        <i class="bi bi-file-earmark-excel me-1"></i>Download Excel Template
+                                    </a>
+                                </div>
+                                <div class="small text-muted" style="line-height: 1.9;">
+                                    @foreach(\App\Http\Controllers\ActivityUserController::IMPORT_COLUMNS as $column)
+                                        <code class="me-1">{{ $column }}</code>
+                                    @endforeach
+                                </div>
                             </div>
                         </div>
 

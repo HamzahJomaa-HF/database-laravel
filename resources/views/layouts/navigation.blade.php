@@ -62,9 +62,6 @@
             </div>
             <div class="text-white-50 x-small">
                 {{ $employee->role->role_name ?? 'No role' }}
-                @if($hasFullAccess)
-                    <span class="badge bg-success ms-1">Super Admin</span>
-                @endif
             </div>
         </div>
     @endauth
@@ -78,6 +75,17 @@
             <li class="nav-item">
                 <a class="nav-link {{ request()->is('dashboard') ? 'active' : '' }}" href="{{ url('/dashboard') }}">
                     <i class="bi bi-speedometer2 me-2"></i> Dashboard
+                </a>
+            </li>
+            @endif
+        @endauth
+
+        {{-- Focal Points & Participants report (Super Admins only) --}}
+        @auth('employee')
+            @if($employee->isSuperAdmin())
+            <li class="nav-item">
+                <a class="nav-link {{ request()->routeIs('reports.focal-points') ? 'active' : '' }}" href="{{ route('reports.focal-points') }}">
+                    <i class="bi bi-person-check me-2"></i> Focal Points &amp; Participants
                 </a>
             </li>
             @endif

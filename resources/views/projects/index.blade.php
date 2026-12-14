@@ -520,6 +520,12 @@
                             @endforeach
                         </select>
 
+                        <div style="display: flex; gap: 0.5rem; align-items: center;">
+                            <input type="date" class="filter-select" id="startDateFilter" value="{{ request('start_date') }}" title="Projects starting on or after" style="min-width: 140px;">
+                            <span>to</span>
+                            <input type="date" class="filter-select" id="endDateFilter" value="{{ request('end_date') }}" title="Projects ending on or before" style="min-width: 140px;">
+                        </div>
+
                         <button class="btn-outline" onclick="resetFilters()">
                             <i class="fas fa-redo"></i> Reset
                         </button>
@@ -747,6 +753,10 @@
         // REMOVE THIS: projectTypeFilter.addEventListener('change', applyFilters);
         programFilter.addEventListener('change', applyFilters);
         parentProjectFilter.addEventListener('change', applyFilters);
+        const startDateFilter = document.getElementById('startDateFilter');
+        const endDateFilter = document.getElementById('endDateFilter');
+        startDateFilter.addEventListener('change', applyFilters);
+        endDateFilter.addEventListener('change', applyFilters);
         
         function applyFilters() {
             const params = new URLSearchParams();
@@ -765,6 +775,14 @@
             
             if (parentProjectFilter.value) {
                 params.set('parent_project_id', parentProjectFilter.value);
+            }
+
+            if (startDateFilter.value) {
+                params.set('start_date', startDateFilter.value);
+            }
+
+            if (endDateFilter.value) {
+                params.set('end_date', endDateFilter.value);
             }
             
             // Keep per_page if exists

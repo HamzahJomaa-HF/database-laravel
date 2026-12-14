@@ -145,7 +145,8 @@ class CopController extends Controller
         $search = $request->search;
         $query->where(function($q) use ($search) {
             $q->where('cop_name', 'ILIKE', "%{$search}%")
-              ->orWhere('external_id', 'ILIKE', "%{$search}%");
+              ->orWhere('description', 'ILIKE', "%{$search}%")
+              ->orWhereRaw('external_id::text ILIKE ?', ["%{$search}%"]);
         });
     }
     

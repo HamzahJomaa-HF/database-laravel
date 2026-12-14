@@ -19,7 +19,7 @@
                             <p style="margin:0;"><strong>Activity Title (EN):</strong> {{ $activity->activity_title_en }}</p>
                             <p style="margin:0;"><strong>Activity Title (AR):</strong> {{ $activity->activity_title_ar }}</p>
                             <p style="margin:0;"><strong>Activity Type:</strong> {{ $activity->activity_type }}</p>
-                            <p style="margin:0;"><strong>Maximum Capacity:</strong> {{ $activity->maximum_capacity }}</p>
+                            <p style="margin:0;"><strong>Estimated Number of Participants:</strong> {{ $activity->maximum_capacity }}</p>
                             <p style="margin:0;"><strong>Start Date:</strong> {{ optional($activity->start_date)->format('Y-m-d') }}</p>
                             <p style="margin:0;"><strong>End Date:</strong> {{ optional($activity->end_date)->format('Y-m-d') }}</p>
                             <p style="margin:0;"><strong>Venue:</strong> {{ $activity->venue }}</p>

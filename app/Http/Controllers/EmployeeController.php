@@ -21,10 +21,40 @@ class EmployeeController extends Controller
     {
         $perPage = $request->get('per_page', 20);
 
-        $employees = Employee::with(['role.moduleAccesses', 'credentials', 'projectEmployees.project'])
+        $query = Employee::with(['role.moduleAccesses', 'credentials', 'projectEmployees.project']);
 
-            ->latest()
-            ->paginate($perPage);
+        // Search: every typed word must match first name, last name, email or phone
+        if ($request->filled('search')) {
+            $words = preg_split('/\s+/', trim($request->search), -1, PREG_SPLIT_NO_EMPTY);
+            foreach ($words as $word) {
+                $query->where(function ($q) use ($word) {
+                    $q->where('first_name', 'ilike', "%{$word}%")
+                      ->orWhere('last_name', 'ilike', "%{$word}%")
+                      ->orWhere('email', 'ilike', "%{$word}%")
+                      ->orWhere('phone_number', 'ilike', "%{$word}%");
+                });
+            }
+        }
+
+        if ($request->filled('role')) {
+            $query->where('role_id', $request->role);
+        }
+
+        // Status lives on the login credentials (is_active)
+        if ($request->filled('status')) {
+            if ($request->status === 'active') {
+                $query->whereHas('credentials', fn ($q) => $q->where('is_active', true));
+            } elseif ($request->status === 'inactive') {
+                $query->where(function ($q) {
+                    $q->whereDoesntHave('credentials')
+                      ->orWhereHas('credentials', fn ($c) => $c->where('is_active', false));
+                });
+            }
+        }
+
+        $employees = $query->latest()
+            ->paginate($perPage)
+            ->withQueryString();
         
         $roles = Role::all();
         

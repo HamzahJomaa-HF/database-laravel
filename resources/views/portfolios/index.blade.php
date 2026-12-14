@@ -484,12 +484,16 @@
                     <div class="filters-container">
                         <select class="filter-select" id="typeFilter">
                             <option value="">All Types</option>
-                            <option value="Active Citizenship" {{ request('type') == 'Active Citizenship' ? 'selected' : '' }}>Active Citizenship</option>
-                            <option value="Education & Digital Transformation" {{ request('type') == 'Education & Digital Transformation' ? 'selected' : '' }}>Education & Digital Transformation</option>
-                            <option value="Public Health & Wellbeing" {{ request('type') == 'Public Health & Wellbeing' ? 'selected' : '' }}>Public Health & Wellbeing</option>
-                            <option value="Sustainability & Climate Action" {{ request('type') == 'Sustainability & Climate Action' ? 'selected' : '' }}>Sustainability & Climate Action</option>
-                            <option value="Socio-economic Development" {{ request('type') == 'Socio-economic Development' ? 'selected' : '' }}>Socio-economic Development</option>
-                            <option value="Regional" {{ request('type') == 'Regional' ? 'selected' : '' }}>Regional</option>
+                            @foreach($types as $type)
+                                <option value="{{ $type }}" {{ request('type') == $type ? 'selected' : '' }}>{{ $type }}</option>
+                            @endforeach
+                        </select>
+
+                        <select class="filter-select" id="copFilter">
+                            <option value="">All COPs</option>
+                            @foreach($cops as $cop)
+                                <option value="{{ $cop->cop_id }}" {{ request('cop_id') == $cop->cop_id ? 'selected' : '' }}>{{ $cop->cop_name }}</option>
+                            @endforeach
                         </select>
                         
                         <button class="btn-outline" onclick="resetFilters()">
@@ -723,6 +727,8 @@
         });
         
         typeFilter.addEventListener('change', applyFilters);
+        const copFilter = document.getElementById('copFilter');
+        copFilter.addEventListener('change', applyFilters);
         
         function applyFilters() {
             const params = new URLSearchParams();
@@ -733,6 +739,10 @@
             
             if (typeFilter.value) {
                 params.set('type', typeFilter.value);
+            }
+
+            if (copFilter.value) {
+                params.set('cop_id', copFilter.value);
             }
             
             window.location.href = '{{ route("portfolios.index") }}?' + params.toString();

@@ -53,6 +53,28 @@ class FinancialController extends Controller
     }
 
     /**
+     * Phone filter on users.phone_number by digits only, ignoring spaces, "+"
+     * and the 00 / 961 / leading-0 prefixes ("070 123 456" finds "96170123456").
+     */
+    private function applyPhoneDigitsLike($query, string $input): void
+    {
+        $digits = preg_replace('/\D/', '', $input);
+        for ($i = 0; $i < 4 && strlen($digits) > 4; $i++) {
+            if (str_starts_with($digits, '00'))  { $digits = substr($digits, 2); continue; }
+            if (str_starts_with($digits, '961')) { $digits = substr($digits, 3); continue; }
+            if (str_starts_with($digits, '0'))   { $digits = substr($digits, 1); continue; }
+            break;
+        }
+
+        if ($digits === '') {
+            $query->where('phone_number', 'ilike', '%' . trim($input) . '%');
+            return;
+        }
+
+        $query->whereRaw("regexp_replace(COALESCE(phone_number, ''), '\\D', '', 'g') LIKE ?", ["%{$digits}%"]);
+    }
+
+    /**
      * Display a listing of financial records.
      */
     public function index(Request $request)
@@ -145,13 +167,13 @@ class FinancialController extends Controller
         if ($request->filled('phone_search')) {
             $phoneSearch = $request->phone_search;
             $query->whereHas('user', function ($userQuery) use ($phoneSearch) {
-                $userQuery->where('phone_number', 'ilike', "%{$phoneSearch}%");
+                $this->applyPhoneDigitsLike($userQuery, $phoneSearch);
             });
         }
 
         // Handle pagination
         $perPage = $request->get('per_page', 15);
-        $financials = $query->paginate($perPage);
+        $financials = $query->paginate($perPage)->withQueryString();
 
         // --- Totals (across all filtered records, not just current page) ---
         $totalsQuery = ActivityFinancial::query();
@@ -172,7 +194,7 @@ class FinancialController extends Controller
             $totalsQuery->whereRaw("financial_data->>'omt_number' ILIKE ?", ["%{$request->omt_search}%"]);
         }
         if ($request->filled('phone_search')) {
-            $totalsQuery->whereHas('user', fn($q) => $q->where('phone_number', 'ilike', "%{$request->phone_search}%"));
+            $totalsQuery->whereHas('user', fn($q) => $this->applyPhoneDigitsLike($q, $request->phone_search));
         }
 
         $summaryRaw = (clone $totalsQuery)->selectRaw("
@@ -640,9 +662,9 @@ class FinancialController extends Controller
             ->whereRaw("financial_data->>'medication_type' = ?", ['medicine'])
             ->orderBy('created_at', 'desc');
 
-        // Apply filters
+        // Apply filters ('pending' also matches records saved as 'unpaid')
         if ($request->filled('payment_status')) {
-            $query->where('payment_status', $request->payment_status);
+            $this->applyPaymentStatusFilter($query, $request->payment_status);
         }
 
         if ($request->filled('start_date')) {
@@ -659,21 +681,19 @@ class FinancialController extends Controller
         if ($request->filled('activity_search')) {
             $search = $request->activity_search;
             $query->whereHas('activity', function ($q) use ($search) {
-                $q->where('activity_title_en', 'ilike', "%{$search}%");
+                $this->applyMultiWordLike($q, ['activity_title_en', 'activity_title_ar'], $search);
             });
         }
 
         if ($request->filled('user_search')) {
             $search = $request->user_search;
             $query->whereHas('user', function ($q) use ($search) {
-                $q->where('first_name', 'ilike', "%{$search}%")
-                  ->orWhere('last_name', 'ilike', "%{$search}%")
-                  ->orWhere('email', 'ilike', "%{$search}%");
+                $this->applyMultiWordLike($q, ['first_name', 'middle_name', 'last_name', 'email'], $search);
             });
         }
 
         $perPage = $request->get('per_page', 15);
-        $financials = $query->paginate($perPage);
+        $financials = $query->paginate($perPage)->withQueryString();
 
         // Get distinct disease types for filter - FIXED JSONB SYNTAX
         $diseaseTypes = ActivityFinancial::where('financial_type', 'medical')
@@ -700,9 +720,9 @@ class FinancialController extends Controller
             ->whereRaw("financial_data->>'medication_type' = ?", ['hospital'])
             ->orderBy('created_at', 'desc');
 
-        // Apply filters
+        // Apply filters ('pending' also matches records saved as 'unpaid')
         if ($request->filled('payment_status')) {
-            $query->where('payment_status', $request->payment_status);
+            $this->applyPaymentStatusFilter($query, $request->payment_status);
         }
 
         if ($request->filled('start_date')) {
@@ -719,21 +739,19 @@ class FinancialController extends Controller
         if ($request->filled('activity_search')) {
             $search = $request->activity_search;
             $query->whereHas('activity', function ($q) use ($search) {
-                $q->where('activity_title_en', 'ilike', "%{$search}%");
+                $this->applyMultiWordLike($q, ['activity_title_en', 'activity_title_ar'], $search);
             });
         }
 
         if ($request->filled('user_search')) {
             $search = $request->user_search;
             $query->whereHas('user', function ($q) use ($search) {
-                $q->where('first_name', 'ilike', "%{$search}%")
-                  ->orWhere('last_name', 'ilike', "%{$search}%")
-                  ->orWhere('email', 'ilike', "%{$search}%");
+                $this->applyMultiWordLike($q, ['first_name', 'middle_name', 'last_name', 'email'], $search);
             });
         }
 
         $perPage = $request->get('per_page', 15);
-        $financials = $query->paginate($perPage);
+        $financials = $query->paginate($perPage)->withQueryString();
 
         // Get distinct operation types for filter - FIXED JSONB SYNTAX
         $operationTypes = ActivityFinancial::where('financial_type', 'medical')

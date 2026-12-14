@@ -203,6 +203,14 @@ Route::middleware(['auth:employee'])->group(function () {
         });
     
     // ------------------------------------------------------------------------
+    // FOCAL POINTS & PARTICIPANTS REPORT (Super Admins only — checked in controller)
+    // ------------------------------------------------------------------------
+    Route::get('/reports/focal-points', [\App\Http\Controllers\FocalPointReportController::class, 'index'])
+        ->name('reports.focal-points');
+    Route::post('/reports/focal-points/email', [\App\Http\Controllers\FocalPointReportController::class, 'email'])
+        ->name('reports.focal-points.email');
+
+    // ------------------------------------------------------------------------
     // MODULE ACCESS MANAGEMENT
     // ------------------------------------------------------------------------
     Route::prefix('module-access')->name('module-access.')->group(function () {
@@ -381,6 +389,7 @@ Route::prefix('activities')->name('activities.')->group(function () {
         Route::get('/get-rp-activities', [ActivityController::class, 'getRPActivities'])->name('get-rp-activities');
         Route::get('/rp-actions', [ActivityController::class, 'getRPActionsWithActivities'])->name('get-rp-actions-with-activities');
         Route::get('/get-projects-by-program', [ActivityController::class, 'getProjectsByProgram'])->name('get-projects-by-program');
+        Route::get('/get-subprograms-by-program', [ActivityController::class, 'getSubprogramsByProgram'])->name('get-subprograms-by-program');
         Route::get('/get-action-plans', [ActivityController::class, 'getActionPlans'])->name('get-action-plans');
         Route::get('/get-components-by-action-plan', [ActivityController::class, 'getComponentsByActionPlan'])->name('get-components-by-action-plan');
         Route::get('/get-rp-components', [ActivityController::class, 'getRPComponents'])->name('get-rp-components');

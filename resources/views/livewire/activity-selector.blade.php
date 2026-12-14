@@ -31,7 +31,7 @@
                         <div><small class="text-muted"><i class="fas fa-tag fa-fw"></i> <strong>Type:</strong> {{ $activity['type'] ?? 'Not specified' }}</small></div>
                         <div><small class="text-muted"><i class="fas fa-calendar fa-fw"></i> <strong>Start Date:</strong> {{ $activity['start_date_formatted'] ?? 'No date' }}</small></div>
                         <div><small class="text-muted"><i class="fas fa-map-marker-alt fa-fw"></i> <strong>Venue:</strong> {{ $activity['venue'] ?? 'No venue' }}</small></div>
-                        <div><small class="text-muted"><i class="fas fa-users fa-fw"></i> <strong>Max Capacity:</strong> {{ $activity['max_capacity'] ?? 'Not set' }}</small></div>
+                        <div><small class="text-muted"><i class="fas fa-users fa-fw"></i> <strong>Estimated Participants:</strong> {{ $activity['max_capacity'] ?? 'Not set' }}</small></div>
                     </div>
                 </div>
             @endforeach
@@ -63,7 +63,7 @@
                                 <small class="d-block text-muted"><i class="fas fa-map-marker-alt"></i> Venue: {{ $selectedActivity['venue'] }}</small>
                             @endif
                             @if($selectedActivity['max_capacity'])
-                                <small class="d-block text-muted"><i class="fas fa-users"></i> Max Capacity: {{ $selectedActivity['max_capacity'] }}</small>
+                                <small class="d-block text-muted"><i class="fas fa-users"></i> Estimated Participants: {{ $selectedActivity['max_capacity'] }}</small>
                             @endif
                         </div>
                     </div>

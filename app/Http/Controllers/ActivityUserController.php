@@ -47,7 +47,7 @@ class ActivityUserController extends Controller
         if($request->filled('venue')) {
             $venue = $request->venue;
             $query->whereHas('activity', function ($activityQuery) use ($venue) {
-                $activityQuery->where('venue', $venue);
+                $activityQuery->whereRaw('LOWER(TRIM(venue)) = ?', [mb_strtolower(trim($venue))]);
             });
         }
 
@@ -102,21 +102,21 @@ class ActivityUserController extends Controller
             });
         }
         
-        // User-specific search
+        // User-specific search: every typed word must match a name / email / id
+        // column, so "Ahmad Ali Hassan" finds first+middle+last name.
         if ($request->filled('user_search')) {
-            $userSearch = $request->user_search;
-            
-            $query->whereHas('user', function ($userQuery) use ($userSearch) {
-                $userQuery->where(function($q) use ($userSearch) {
-                    $q->where('first_name', 'ilike', "%{$userSearch}%")
-                      ->orWhere('middle_name', 'ilike', "%{$userSearch}%")
-                      ->orWhere('last_name', 'ilike', "%{$userSearch}%")
-                      ->orWhere('email', 'ilike', "%{$userSearch}%")
-                      ->orWhere(DB::raw("CONCAT(first_name, ' ', last_name)"), 'ilike', "%{$userSearch}%")
-                      ->orWhere(DB::raw("CONCAT(first_name, ' ', middle_name, ' ', last_name)"), 'ilike', "%{$userSearch}%")
-                      ->orWhere('person_id', 'ilike', "%{$userSearch}%")
-                      ->orWhere('istimara_id', 'ilike', "%{$userSearch}%");
-                });
+            $words = preg_split('/\s+/', trim($request->user_search), -1, PREG_SPLIT_NO_EMPTY);
+            $query->whereHas('user', function ($userQuery) use ($words) {
+                foreach ($words as $word) {
+                    $userQuery->where(function ($q) use ($word) {
+                        $q->where('first_name', 'ilike', "%{$word}%")
+                          ->orWhere('middle_name', 'ilike', "%{$word}%")
+                          ->orWhere('last_name', 'ilike', "%{$word}%")
+                          ->orWhere('email', 'ilike', "%{$word}%")
+                          ->orWhere('person_id', 'ilike', "%{$word}%")
+                          ->orWhere('istimara_id', 'ilike', "%{$word}%");
+                    });
+                }
             });
         }
         
@@ -137,13 +137,13 @@ class ActivityUserController extends Controller
         if ($request->filled('phone_search')) {
             $phoneSearch = $request->phone_search;
             $query->whereHas('user', function ($userQuery) use ($phoneSearch) {
-                $userQuery->where('phone_number', 'ilike', "%{$phoneSearch}%");
+                $this->applyPhoneDigitsFilter($userQuery, 'phone_number', $phoneSearch);
             });
         }
 
         // Handle pagination
         $perPage = $request->get('per_page', 20);
-        $activityUsers = $query->paginate($perPage);
+        $activityUsers = $query->paginate($perPage)->withQueryString();
 
         // Get data for filter dropdowns
         $activities = Activity::orderBy('activity_title_en')
@@ -511,25 +511,26 @@ class ActivityUserController extends Controller
         if ($request->filled('venue')) {
             $venue = $request->venue;
             $query->whereHas('activity', function ($q) use ($venue) {
-                $q->where('venue', $venue);
+                $q->whereRaw('LOWER(TRIM(venue)) = ?', [mb_strtolower(trim($venue))]);
             });
         }
 
         $this->applyActivityDateRange($query, $request);
 
         if ($request->filled('user_search')) {
-            $userSearch = $request->user_search;
-            $query->whereHas('user', function ($q) use ($userSearch) {
-                $q->where(function ($inner) use ($userSearch) {
-                    $inner->where('first_name', 'ilike', "%{$userSearch}%")
-                          ->orWhere('middle_name', 'ilike', "%{$userSearch}%")
-                          ->orWhere('last_name', 'ilike', "%{$userSearch}%")
-                          ->orWhere('email', 'ilike', "%{$userSearch}%")
-                          ->orWhere(DB::raw("CONCAT(first_name, ' ', last_name)"), 'ilike', "%{$userSearch}%")
-                          ->orWhere(DB::raw("CONCAT(first_name, ' ', middle_name, ' ', last_name)"), 'ilike', "%{$userSearch}%")
-                          ->orWhere('person_id', 'ilike', "%{$userSearch}%")
-                          ->orWhere('istimara_id', 'ilike', "%{$userSearch}%");
-                });
+            // Same multi-word matching as index()
+            $words = preg_split('/\s+/', trim($request->user_search), -1, PREG_SPLIT_NO_EMPTY);
+            $query->whereHas('user', function ($userQuery) use ($words) {
+                foreach ($words as $word) {
+                    $userQuery->where(function ($q) use ($word) {
+                        $q->where('first_name', 'ilike', "%{$word}%")
+                          ->orWhere('middle_name', 'ilike', "%{$word}%")
+                          ->orWhere('last_name', 'ilike', "%{$word}%")
+                          ->orWhere('email', 'ilike', "%{$word}%")
+                          ->orWhere('person_id', 'ilike', "%{$word}%")
+                          ->orWhere('istimara_id', 'ilike', "%{$word}%");
+                    });
+                }
             });
         }
 
@@ -548,7 +549,7 @@ class ActivityUserController extends Controller
         if ($request->filled('phone_search')) {
             $phoneSearch = $request->phone_search;
             $query->whereHas('user', function ($q) use ($phoneSearch) {
-                $q->where('phone_number', 'ilike', "%{$phoneSearch}%");
+                $this->applyPhoneDigitsFilter($q, 'phone_number', $phoneSearch);
             });
         }
 
@@ -681,108 +682,90 @@ class ActivityUserController extends Controller
     /**
      * Download import template
      */
+    /**
+     * The bulk-import structure, in this exact order. The Excel template is
+     * generated from this list. On import, columns are matched by NAME (not
+     * position), so they can be reordered, and header case / spaces don't
+     * matter ("First Name", "FIRST_NAME" and "first_name" are the same).
+     */
+    public const IMPORT_COLUMNS = [
+        'prefix', 'is_high_profile', 'scope', 'first_name', 'middle_name', 'last_name',
+        'mother_name', 'position_1', 'organization_1', 'organization_type_1', 'status_1',
+        'address', 'phone_number', 'sector', 'gender', 'dob', 'office_phone',
+        'extension_number', 'home_phone', 'email', 'position_2', 'organization_2',
+        'organization_type_2', 'status_2', 'identification_id', 'register_number',
+        'register_place', 'employment_status', 'passport_number', 'martial_status',
+        'diploma_name', 'nationality_name',
+    ];
+
+    /**
+     * Header spellings that map onto a different internal field name.
+     * 'martial_status' is the spelling used in the import structure; the
+     * users table column is 'marital_status'.
+     */
+    private const IMPORT_HEADER_ALIASES = [
+        'martial_status' => 'marital_status',
+        'date_of_birth'  => 'dob',
+        'nationality'    => 'nationality_name',
+        'diploma'        => 'diploma_name',
+        'phone'          => 'phone_number',
+        'mobile'         => 'phone_number',
+    ];
+
+    /**
+     * Normalize a header cell: strip BOM / '*', lowercase, turn spaces,
+     * hyphens and dots into underscores, then apply aliases.
+     */
+    private function normalizeImportHeader($header): string
+    {
+        $header = str_replace(["\xEF\xBB\xBF", '*'], '', (string) $header);
+        $header = strtolower(trim($header));
+        $header = preg_replace('/[\s\-\.]+/', '_', $header);
+        $header = trim(preg_replace('/_+/', '_', $header), '_');
+
+        return self::IMPORT_HEADER_ALIASES[$header] ?? $header;
+    }
+
+    /**
+     * Download the import template as an Excel file with exactly the
+     * IMPORT_COLUMNS structure (header row only).
+     */
     public function downloadTemplate()
     {
-        // ... (keep your existing downloadTemplate method)
-        $filename = 'activity-users-import-template-' . now()->format('Y-m-d') . '.csv';
-        
-        $headers = [
-            'Content-Type' => 'text/csv; charset=utf-8',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
-        ];
-        
-        $callback = function() {
-            $file = fopen('php://output', 'w');
-            fwrite($file, "\xEF\xBB\xBF"); // BOM for UTF-8
-            
-            // Template headers
-            fputcsv($file, [
-                'first_name*',
-                'last_name*',
-                'gender',
-                'position_1',
-                'organization_1',
-                'organization_type_1',
-                'status_1',
-                'address',
-                'phone_number',
-                'scope',
-                'is_high_profile',
-                'email',
-                'middle_name',
-                'mother_name',
-                'dob',
-                'office_phone',
-                'home_phone',
-                'position_2',
-                'organization_2',
-                'organization_type_2',
-                'status_2',
-                'sector',
-                'identification_id',
-                'passport_number',
-                'register_number',
-                'register_place',
-                'marital_status',
-                'employment_status',
-                'type',
-                'default_cop_id',
-                'role_in_activity',
-                'attended',
-                'nationality_name',
-                'diploma_name',
-                'diploma_institution',
-                'diploma_year',
-                'person_id',
-                'istimara_id'
-            ]);
-            
-            // Example data row
-            fputcsv($file, [
-                'John',                         // first_name*
-                'Doe',                          // last_name*
-                'Male',                         // gender
-                'Senior Manager',               // position_1
-                'Beirut Medical Center',        // organization_1
-                'Public Sector',                // organization_type_1
-                'Active',                       // status_1
-                'Beirut, Lebanon',              // address
-                '+961 70 123 456',              // phone_number
-                'National',                     // scope
-                'true',                         // is_high_profile
-                'john.doe@example.com',         // email
-                'Michael',                      // middle_name
-                'Jane Doe',                     // mother_name
-                '1980-01-15',                   // dob
-                '+961 1 123456',                // office_phone
-                '+961 3 789012',                // home_phone
-                'Consultant',                   // position_2
-                'Ministry of Health',           // organization_2
-                'Public Sector',                // organization_type_2
-                'Part-time',                    // status_2
-                'Healthcare',                   // sector
-                'ID123456',                     // identification_id
-                'PASS123456',                   // passport_number
-                'REG789012',                    // register_number
-                'Beirut',                       // register_place
-                'Married',                      // marital_status
-                'Employed',                     // employment_status
-                'Stakeholder',                  // type (this will go to activity_users.type)
-                '123e4567-e89b-12d3-a456-426614174000', // default_cop_id
-                'Participant',                  // role_in_activity
-                'yes',                          // attended
-                'Lebanese',                     // nationality_name
-                'Bachelor of Science',          // diploma_name
-                'American University of Beirut', // diploma_institution
-                '2020',                         // diploma_year
-                'PERSON123456',                 // person_id
-                'ISTIMARA789012'                // istimara_id
-            ]);
-            
-            fclose($file);
-        };
-        
-        return response()->stream($callback, 200, $headers);
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Activity Users');
+
+        foreach (self::IMPORT_COLUMNS as $i => $column) {
+            $letter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i + 1);
+            $sheet->setCellValue($letter . '1', $column);
+            $sheet->getColumnDimension($letter)->setAutoSize(true);
+
+            // Keep phone numbers / IDs as typed (no lost leading zeros or
+            // scientific notation) by formatting those columns as text.
+            if (preg_match('/phone|extension|identification_id|register_number|passport_number/', $column)) {
+                $sheet->getStyle($letter . ':' . $letter)
+                    ->getNumberFormat()
+                    ->setFormatCode(\PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT);
+            }
+        }
+
+        $lastLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count(self::IMPORT_COLUMNS));
+        $sheet->getStyle("A1:{$lastLetter}1")->getFont()->setBold(true);
+        $sheet->getStyle("A1:{$lastLetter}1")->getFill()
+            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+            ->getStartColor()->setRGB('DCE6F1');
+        $sheet->freezePane('A2');
+
+        $filename = 'activity-users-import-template.xlsx';
+
+        return response()->streamDownload(function () use ($spreadsheet) {
+            $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+            $writer->save('php://output');
+            $spreadsheet->disconnectWorksheets();
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
     }
 
     /**
@@ -847,11 +830,25 @@ class ActivityUserController extends Controller
                 throw new \Exception('Invalid file format');
             }
             
-            // Clean headers: strip UTF-8 BOM (added by Excel/CSV tools to first column), *, and whitespace
-            $headers = array_map(function($header) {
-                return trim(str_replace(["\xEF\xBB\xBF", '*'], '', $header));
-            }, $headers);
-            
+            // Clean headers so columns are matched by name regardless of order,
+            // case, spaces or BOM (e.g. "First Name" -> first_name,
+            // martial_status -> marital_status).
+            $headers = array_map(fn ($header) => $this->normalizeImportHeader($header), $headers);
+
+            if (!in_array('first_name', $headers, true) || !in_array('last_name', $headers, true)) {
+                throw new \Exception('The file must contain the columns first_name and last_name. Columns found: ' . implode(', ', array_filter($headers)));
+            }
+
+            $unknownHeaders = array_values(array_diff(
+                array_filter($headers),
+                array_map(fn ($c) => self::IMPORT_HEADER_ALIASES[$c] ?? $c, self::IMPORT_COLUMNS),
+                // Optional activity-level / identifier columns still supported
+                ['type', 'attended', 'role_in_activity', 'default_cop_id', 'person_id', 'istimara_id', 'diploma_institution', 'diploma_year']
+            ));
+            if ($unknownHeaders) {
+                Log::warning('[IMPORT-UNKNOWN-COLUMNS] These columns are not recognised and will be ignored', ['columns' => $unknownHeaders]);
+            }
+
             Log::info('Import Headers', ['headers' => $headers]);
             
             // ── Import start diagnostic ─────────────────────────────────────────
@@ -1353,11 +1350,16 @@ class ActivityUserController extends Controller
             $updated        = false;
             $updatedFields  = [];
 
+            // Every column of the import structure fills in a value the
+            // existing user is missing (existing values are never overwritten).
             $fieldsToUpdate = [
                 'phone_number', 'email', 'identification_id', 'passport_number',
                 'person_id', 'istimara_id', 'middle_name', 'mother_name', 'dob',
                 'gender', 'position_1', 'organization_1', 'organization_type_1',
                 'status_1', 'address', 'sector',
+                'prefix', 'office_phone', 'extension_number', 'home_phone',
+                'position_2', 'organization_2', 'organization_type_2', 'status_2',
+                'register_number', 'register_place', 'employment_status', 'marital_status',
             ];
 
             // Strong identifiers must never be written onto a user found by a weak match
@@ -1386,6 +1388,10 @@ class ActivityUserController extends Controller
                 ]);
             }
 
+            // Link nationality / diploma from the file if not linked yet.
+            $this->attachUserPivotIfMissing('users_nationality', 'nationality_id', $user->user_id, $userData['_nationality_id'] ?? null);
+            $this->attachUserPivotIfMissing('users_diploma', 'diploma_id', $user->user_id, $userData['_diploma_id'] ?? null);
+
             $results['existing_users']++;
             if ($cacheKey) {
                 $userCache[$cacheKey] = $user;
@@ -1405,30 +1411,38 @@ class ActivityUserController extends Controller
             'person_id'  => $user->person_id ?? null,
         ]);
 
-        // Handle nationality assignment
-        if (!empty($userData['_nationality_id'])) {
-            DB::table('users_nationality')->insert([
-                'user_id'        => $user->user_id,
-                'nationality_id' => $userData['_nationality_id'],
-                'created_at'     => now(),
-                'updated_at'     => now(),
-            ]);
-        }
-
-        // Handle diploma assignment
-        if (!empty($userData['_diploma_id'])) {
-            DB::table('users_diploma')->insert([
-                'user_id'    => $user->user_id,
-                'diploma_id' => $userData['_diploma_id'],
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        }
+        // Handle nationality / diploma assignment
+        $this->attachUserPivotIfMissing('users_nationality', 'nationality_id', $user->user_id, $userData['_nationality_id'] ?? null);
+        $this->attachUserPivotIfMissing('users_diploma', 'diploma_id', $user->user_id, $userData['_diploma_id'] ?? null);
 
         if ($cacheKey) {
             $userCache[$cacheKey] = $user;
         }
         return $user;
+    }
+
+    /**
+     * Insert a user <-> nationality/diploma link unless it already exists.
+     */
+    private function attachUserPivotIfMissing(string $table, string $column, string $userId, ?string $relatedId): void
+    {
+        if (empty($relatedId)) {
+            return;
+        }
+
+        $exists = DB::table($table)
+            ->where('user_id', $userId)
+            ->where($column, $relatedId)
+            ->exists();
+
+        if (!$exists) {
+            DB::table($table)->insert([
+                'user_id'    => $userId,
+                $column      => $relatedId,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
     }
     
     /**

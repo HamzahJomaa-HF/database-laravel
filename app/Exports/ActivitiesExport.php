@@ -26,7 +26,7 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
 
     public function query()
     {
-        $query = Activity::query();
+        $query = Activity::query()->with(['creator', 'implementationFocalPoint', 'reportingFocalPoint']);
 
         // Scope activities to the logged-in employee's own focal-point assignments,
         // unless they can see all Activities records — matches the scoping applied
@@ -51,17 +51,16 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             $query->where('venue', 'ilike', '%' . $this->filters['venue'] . '%');
         }
 
+        // Same status rules as ActivityController::index() (day-based; no end_date = one-day activity)
         if (isset($this->filters['status']) && !empty($this->filters['status'])) {
-            $now = now();
+            $today = now()->toDateString();
             if ($this->filters['status'] == 'upcoming') {
-                $query->where('start_date', '>', $now);
+                $query->whereDate('start_date', '>', $today);
             } elseif ($this->filters['status'] == 'ongoing') {
-                $query->where('start_date', '<=', $now)
-                    ->where('end_date', '>=', $now);
+                $query->whereDate('start_date', '<=', $today)
+                    ->whereRaw('COALESCE(end_date, start_date)::date >= ?', [$today]);
             } elseif ($this->filters['status'] == 'completed') {
-                $query->where('end_date', '<', $now);
-            } elseif ($this->filters['status'] == 'cancelled') {
-                $query->where('is_cancelled', true);
+                $query->whereRaw('COALESCE(end_date, start_date)::date < ?', [$today]);
             }
         }
 
@@ -70,7 +69,7 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
         }
 
         if (isset($this->filters['end_date_to']) && !empty($this->filters['end_date_to'])) {
-            $query->whereDate(DB::raw('COALESCE(end_date, start_date)'), '<=', $this->filters['end_date_to']);
+            $query->whereRaw('COALESCE(end_date, start_date)::date <= ?', [$this->filters['end_date_to']]);
         }
 
         return $query->orderBy('start_date', 'desc');
@@ -95,7 +94,11 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             'Content / Network',      // Content and network description
             'Experts',                // Experts involved
             'Status',                 // Status (planned/upcoming/ongoing/completed/cancelled)
-            'Focal Point',            // Focal point person
+            'Implementation Focal Point', // Implements / executes the activity
+            'Data Focal Point',       // Participant data (existing focal points)
+            'Reporting Focal Point',  // Documents & submits the activity report
+            'Created By',             // Employee who created the activity
+            'Created At',             // When the activity was created
         ];
     }
 
@@ -164,10 +167,23 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             $activity->content_network ?? '',      // Content / Network
             $activity->experts ?? '',              // Experts
             $status,                               // Status
-            $focalPoints ?: '',                    // Focal Point
+            $this->employeeName($activity->implementationFocalPoint), // Implementation Focal Point
+            $focalPoints ?: '',                    // Data Focal Point
+            $this->employeeName($activity->reportingFocalPoint),      // Reporting Focal Point
+            $activity->creator
+                ? trim($activity->creator->first_name . ' ' . $activity->creator->last_name)
+                : '',                              // Created By
+            $activity->created_at
+                ? $activity->created_at->format('d-M-y H:i')
+                : '',                              // Created At
         ];
     }
     
+    private function employeeName($employee): string
+    {
+        return $employee ? trim($employee->first_name . ' ' . $employee->last_name) : '';
+    }
+
     public function styles(Worksheet $sheet)
     {
         return [
@@ -190,10 +206,10 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
                 $event->sheet->getDelegate()->freezePane('A2');
                 
                 // Add filter to the header
-                $event->sheet->getDelegate()->setAutoFilter('A1:N1');
+                $event->sheet->getDelegate()->setAutoFilter('A1:R1');
                 
                 // Set header background color
-                $event->sheet->getDelegate()->getStyle('A1:N1')->getFill()
+                $event->sheet->getDelegate()->getStyle('A1:R1')->getFill()
                     ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
                     ->getStartColor()->setARGB('FFE0E0E0');
             },

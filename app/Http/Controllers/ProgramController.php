@@ -44,12 +44,13 @@ class ProgramController extends Controller
             });
         }
 
-        $programs = $query->paginate($request->get('per_page', 20));
+        $programs = $query->paginate($request->get('per_page', 20))->withQueryString();
 
         // Get available program types for filter dropdown
-        $programTypes = Program::distinct()->pluck('program_type')->filter()->values();
-        $parentPrograms = Program::whereNull('parent_program_id')
-            ->orWhere('type', 'Center')
+        $programTypes = Program::distinct()->orderBy('program_type')->pluck('program_type')->filter()->values();
+        // Parent filter: only programs that actually have sub-programs
+        $parentPrograms = Program::whereIn('program_id', Program::whereNotNull('parent_program_id')->select('parent_program_id'))
+            ->orderBy('name')
             ->get(['program_id', 'name']);
 
         return view('programs.index', compact('programs', 'programTypes', 'parentPrograms'));

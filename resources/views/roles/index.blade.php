@@ -384,21 +384,17 @@
             <input type="text" 
                    class="search-input" 
                    placeholder="Search roles..." 
+                   value="{{ request('search') }}"
                    id="searchInput">
         </div>
         
-        <div class="dropdown">
-            <button class="btn btn-outline-primary dropdown-toggle" type="button" data-bs-toggle="dropdown">
-                Status
-            </button>
-            <ul class="dropdown-menu">
-                <li><a class="dropdown-item" href="#">All</a></li>
-                <li><a class="dropdown-item" href="#">Active</a></li>
-                <li><a class="dropdown-item" href="#">Inactive</a></li>
-            </ul>
-        </div>
+        <select class="filter-select" id="usageFilter" title="Filter by whether employees are assigned to the role">
+            <option value="">All Roles</option>
+            <option value="in_use" {{ request('usage') === 'in_use' ? 'selected' : '' }}>In use (has employees)</option>
+            <option value="unused" {{ request('usage') === 'unused' ? 'selected' : '' }}>Not in use (no employees)</option>
+        </select>
         
-        <button class="btn btn-none">
+        <button class="btn btn-none" type="button" onclick="resetRoleFilters()" title="Reset filters">
             <i class="fas fa-sync-alt"></i>
         </button>
     </div>
@@ -659,13 +655,28 @@
         window.location.href = '{{ route("roles.index") }}?' + params.toString();
     }
 
-    // Search functionality
-    $('#searchInput').on('keyup', function() {
-        const value = $(this).val().toLowerCase();
-        $('table tbody tr').filter(function() {
-            $(this).toggle($(this).text().toLowerCase().indexOf(value) > -1)
-        });
+    // Filters are applied server-side so they cover every page, not just the visible one
+    function applyRoleFilters() {
+        const params = new URLSearchParams();
+        const search = document.getElementById('searchInput').value.trim();
+        const usage  = document.getElementById('usageFilter').value;
+        if (search) params.set('search', search);
+        if (usage)  params.set('usage', usage);
+        const perPage = new URLSearchParams(window.location.search).get('per_page');
+        if (perPage) params.set('per_page', perPage);
+        window.location.href = '{{ route("roles.index") }}?' + params.toString();
+    }
+
+    function resetRoleFilters() {
+        window.location.href = '{{ route("roles.index") }}';
+    }
+
+    let roleSearchTimeout;
+    document.getElementById('searchInput').addEventListener('keyup', function () {
+        clearTimeout(roleSearchTimeout);
+        roleSearchTimeout = setTimeout(applyRoleFilters, 500);
     });
+    document.getElementById('usageFilter').addEventListener('change', applyRoleFilters);
 
     // Toggle functionality
     document.querySelectorAll('.toggle').forEach(toggle => {

@@ -87,11 +87,11 @@
                                     </div>
 
                                     <div class="col-md-6">
-                                        <label for="activity_title_ar" class="form-label fw-semibold">Activity Title (AR)</label>
+                                        <label for="activity_title_ar" class="form-label fw-semibold">Activity Title (AR) <span class="text-danger">*</span></label>
                                         <input type="text" name="activity_title_ar" id="activity_title_ar" 
                                                class="form-control @error('activity_title_ar') is-invalid @enderror" 
                                                value="{{ old('activity_title_ar') }}" 
-                                               placeholder="Activity Title in Arabic">
+                                               placeholder="عنوان النشاط باللغة العربية" dir="rtl" lang="ar" required>
                                         @error('activity_title_ar')
                                             <div class="invalid-feedback d-block">{{ $message }}</div>
                                         @enderror
@@ -145,7 +145,7 @@
                                     </div>
 <div class="col-md-6">
                                         <label for="maximum_capacity" class="form-label fw-semibold">
-                                            Maximum Capacity
+                                            Estimated Number of Participants
                                         </label>
 
                                         <input
@@ -153,7 +153,7 @@
                                             name="maximum_capacity"
                                             id="maximum_capacity"
                                             class="form-control @error('maximum_capacity') is-invalid @enderror"
-                                            placeholder="Enter maximum capacity"
+                                            placeholder="Enter estimated number of participants"
                                             min="0"
                                         >
 
@@ -218,6 +218,17 @@
                                         <div class="form-text mt-1">
                                             <i class="bi bi-info-circle me-1"></i>
                                             Projects will be filtered based on selected program
+                                        </div>
+                                    </div>
+
+                                    {{-- Sub-Programs (appear after choosing a parent program) --}}
+                                    <div class="col-md-12 mb-3" id="subprograms_wrapper" style="display: none;">
+                                        <label for="subprograms_select" class="form-label fw-semibold mb-2">Sub-Programs</label>
+                                        <select id="subprograms_select" multiple class="form-control" name="subprograms[]"></select>
+                                        <div class="form-text mt-1">
+                                            <i class="bi bi-info-circle me-1"></i>
+                                            Sub-programs of the selected program. Pick one or more to narrow the projects below,
+                                            or leave empty to see all its projects.
                                         </div>
                                     </div>
 
@@ -502,13 +513,67 @@
 <div class="section-card mb-4">
     <div class="section-header">
         <h6 class="mb-0 fw-semibold">Focal Points</h6>
-        <span class="text-muted small">Select one or more focal points</span>
+        <span class="text-muted small">Implementation, data and reporting focal points for this activity</span>
     </div>
     <div class="section-body">
+        {{-- Focal point classification: Implementation & Reporting (employee names only) --}}
+        @php
+            // Super Admins are not offered as implementation / reporting focal points
+            $roleEmployees = \Illuminate\Support\Facades\DB::table('employees')
+                ->leftJoin('roles', 'roles.role_id', '=', 'employees.role_id')
+                ->whereNull('employees.deleted_at')
+                ->where(function ($q) {
+                    $q->whereNull('roles.role_name')
+                      ->orWhereRaw("NOT (roles.role_name ILIKE '%super%' AND roles.role_name ILIKE '%admin%')");
+                })
+                ->orderBy('employees.first_name')
+                ->get(['employees.employee_id', 'employees.first_name', 'employees.last_name']);
+            $selectedImplementation = old('implementation_focal_point_id', '');
+            $selectedReporting = old('reporting_focal_point_id', '');
+        @endphp
+        <div class="row mb-4">
+            <div class="col-md-6 mb-3 mb-md-0">
+                <label for="implementation_focal_point_id" class="form-label fw-semibold mb-1">
+                    Implementation Focal Point
+                </label>
+                <div class="form-text mt-0 mb-2">Responsible for the actual implementation and execution of the activity in the field.</div>
+                <select id="implementation_focal_point_id" name="implementation_focal_point_id"
+                        class="form-control role-focal-select @error('implementation_focal_point_id') is-invalid @enderror">
+                    <option value="">Select implementation focal point</option>
+                    @foreach($roleEmployees as $emp)
+                        <option value="{{ $emp->employee_id }}" {{ $selectedImplementation == $emp->employee_id ? 'selected' : '' }}>
+                            {{ trim($emp->first_name . ' ' . $emp->last_name) }}
+                        </option>
+                    @endforeach
+                </select>
+                @error('implementation_focal_point_id')
+                    <div class="invalid-feedback d-block">{{ $message }}</div>
+                @enderror
+            </div>
+            <div class="col-md-6">
+                <label for="reporting_focal_point_id" class="form-label fw-semibold mb-1">
+                    Reporting Focal Point
+                </label>
+                <div class="form-text mt-0 mb-2">Responsible for documenting and submitting the activity report, including what took place and the outcomes.</div>
+                <select id="reporting_focal_point_id" name="reporting_focal_point_id"
+                        class="form-control role-focal-select @error('reporting_focal_point_id') is-invalid @enderror">
+                    <option value="">Select reporting focal point</option>
+                    @foreach($roleEmployees as $emp)
+                        <option value="{{ $emp->employee_id }}" {{ $selectedReporting == $emp->employee_id ? 'selected' : '' }}>
+                            {{ trim($emp->first_name . ' ' . $emp->last_name) }}
+                        </option>
+                    @endforeach
+                </select>
+                @error('reporting_focal_point_id')
+                    <div class="invalid-feedback d-block">{{ $message }}</div>
+                @enderror
+            </div>
+        </div>
         <div class="row">
             <div class="col-md-12">
                 <div class="form-group mb-0">
-                    <label for="focal_points_select" class="form-label fw-semibold mb-2">Select Focal Points <span class="text-danger">*</span></label>
+                    <label for="focal_points_select" class="form-label fw-semibold mb-2">Data Focal Points <span class="text-danger">*</span></label>
+                    <div class="form-text mt-0 mb-2">Responsible for ensuring participant data is collected, prepared and entered correctly into Nova. Data focal points can see and manage this activity.</div>
                     
                     @php
                         use Illuminate\Support\Facades\DB;
@@ -562,7 +627,7 @@
                     
                     <div class="form-text mt-2">
                         <i class="bi bi-info-circle me-1"></i>
-                        Select one or more employees as focal points for this activity
+                        Select one or more employees as data focal points for this activity
                     </div>
                 </div>
             </div>
@@ -754,6 +819,9 @@
                 return;
             }
 
+            // Remember what is selected now so re-filtering doesn't drop it
+            window.__currentProjectSelection = projectsSelect.val() || [];
+
             // Show loading state
             projectsSelect.empty();
             projectsSelect.append('<option value="">Loading projects...</option>');
@@ -764,7 +832,8 @@
                 url: '{{ route("activities.get-projects-by-program") }}',
                 method: 'GET',
                 data: {
-                    program_id: programId
+                    program_id: programId,
+                    subprogram_ids: $('#subprograms_select').val() || []
                 },
                 dataType: 'json',
                 headers: {
@@ -808,7 +877,12 @@
                         });
 
                         // Get old project selections
-                        const oldProjects = {!! json_encode(old('projects', [])) !!};
+                        // First load: restore old input; afterwards: keep only what is currently selected
+                        const oldProjects = (window.__projectsLoadedOnce
+                                ? (window.__currentProjectSelection || [])
+                                : {!! json_encode(old('projects', [])) !!}
+                            ).map(String);
+                        window.__projectsLoadedOnce = true;
 
                         // Add projects grouped by program_type
                         sortedGroupKeys.forEach(groupKey => {
@@ -855,6 +929,68 @@
             });
         }
 
+        // ============================================
+        // SUB-PROGRAMS (children of the selected parent program)
+        // ============================================
+        const PRESELECTED_SUBPROGRAMS = {!! json_encode(old('subprograms', [])) !!};
+        let subprogramsInitialised = false;
+
+        $('#subprograms_select').select2({
+            placeholder: 'All sub-programs',
+            allowClear: true,
+            width: '100%',
+            closeOnSelect: false,
+            multiple: true
+        });
+
+        function loadSubprograms(programId, onDone) {
+            const $wrapper = $('#subprograms_wrapper');
+            const $sub = $('#subprograms_select');
+
+            if (!programId) {
+                $sub.empty().trigger('change.select2');
+                $wrapper.hide();
+                if (onDone) onDone();
+                return;
+            }
+
+            $.ajax({
+                url: '{{ route("activities.get-subprograms-by-program") }}',
+                method: 'GET',
+                data: { program_id: programId },
+                dataType: 'json',
+                success: function (response) {
+                    $sub.empty();
+                    const list = (response && response.subprograms) || [];
+                    // Keep the initial (old / saved) selection only on first load
+                    const keep = subprogramsInitialised ? [] : PRESELECTED_SUBPROGRAMS.map(String);
+                    list.forEach(function (sp) {
+                        $sub.append($('<option>')
+                            .val(sp.program_id)
+                            .text(sp.name + (sp.program_type ? ' (' + sp.program_type + ')' : ''))
+                            .prop('selected', keep.includes(String(sp.program_id))));
+                    });
+                    subprogramsInitialised = true;
+                    $sub.trigger('change.select2');
+                    list.length ? $wrapper.show() : $wrapper.hide();
+                    if (onDone) onDone();
+                },
+                error: function () {
+                    $sub.empty().trigger('change.select2');
+                    $wrapper.hide();
+                    if (onDone) onDone();
+                }
+            });
+        }
+
+        // Re-filter the projects whenever the sub-program selection changes
+        $('#subprograms_select').on('change', function () {
+            const programId = $('#programs_select').find('option:selected').data('program-id');
+            if (programId) {
+                loadProjectsByProgram(programId, $('#programs_select').val());
+            }
+        });
+
         function handleProgramSelection() {
             const $select = $('#programs_select');
             const selectedOption = $select.find('option:selected');
@@ -863,10 +999,14 @@
 
             // No valid selection
             if (!programExternalId || !programId) {
+                loadSubprograms(null);
+                loadProjectsByProgram(null, null);
                 return;
             }
 
-            loadProjectsByProgram(programId, programExternalId);
+            loadSubprograms(programId, function () {
+                loadProjectsByProgram(programId, programExternalId);
+            });
         }
 
         $('#programs_select').on('change', handleProgramSelection);
@@ -925,8 +1065,14 @@
             });
             
             // Initialize the custom multiple select for focal points
+            $('.role-focal-select').select2({
+                placeholder: 'Select an employee...',
+                allowClear: true,
+                width: '100%'
+            });
+
             $('#focal_points_select').select2({
-                placeholder: 'Select focal points...',
+                placeholder: 'Select data focal points...',
                 allowClear: true,
                 width: '100%',
                 closeOnSelect: false,

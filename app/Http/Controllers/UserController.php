@@ -21,6 +21,8 @@ use App\Http\Requests\BulkDeleteUserRequest;
 
 class UserController extends Controller
 {
+    use \App\Support\Concerns\NormalizesPhoneForMatching;
+
     /**
      * Display a listing of the users with professional filtering.
      */
@@ -75,7 +77,16 @@ class UserController extends Controller
         }
 
         if ($request->filled('phone_number')) {
-            $query->where('phone_number', 'like', "%{$request->phone_number}%");
+            // Digits-only match, ignoring 00 / 961 / leading 0 prefixes
+            $this->applyPhoneDigitsFilter($query, 'phone_number', $request->phone_number);
+        }
+
+        if ($request->filled('identification_id')) {
+            $query->where('identification_id', 'ilike', '%' . trim($request->identification_id) . '%');
+        }
+
+        if ($request->filled('passport_number')) {
+            $query->where('passport_number', 'ilike', '%' . trim($request->passport_number) . '%');
         }
 
         if ($request->filled('email')) {
@@ -107,7 +118,8 @@ class UserController extends Controller
         }
 
         if ($request->filled('employment_status')) {
-            $query->where('employment_status', $request->employment_status);
+            // Imported values are free text — match regardless of case/spaces
+            $query->whereRaw('LOWER(TRIM(employment_status)) = ?', [strtolower(trim($request->employment_status))]);
         }
 
         if ($request->filled('type')) {
@@ -150,7 +162,7 @@ class UserController extends Controller
             'organization_1', 'organization_type_1', 'position_1', 'phone_number', 'email',
             'marital_status', 'employment_status', 'type', 'dob_from', 'dob_to',
             'register_place', 'person_id', 'istimara_id', 'original_name',
-            'age_from', 'age_to'
+            'age_from', 'age_to', 'identification_id', 'passport_number'
         ]);
 
         return view('users.index', compact('users', 'hasSearch'));

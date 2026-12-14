@@ -75,4 +75,28 @@ return [
         'logproc__wifi_access' => env('SUPPORT_EMAIL_TECHNICAL', ''),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Notification sender (focal point reminder emails)
+    |--------------------------------------------------------------------------
+    |
+    | Read from the server's .env. Online this is the Microsoft Graph sender
+    | (Azure app "HF Activity Notifications"), which may ONLY send as
+    | no-reply@hariri-foundation.org. Each key falls back to the standard
+    | MAIL_* value, so nothing extra is needed if those are already set.
+    |
+    |   NOTIFICATION_MAILER        e.g. microsoft-graph   (falls back to MAIL_MAILER)
+    |   NOTIFICATION_FROM_ADDRESS  e.g. no-reply@hariri-foundation.org (falls back to MAIL_FROM_ADDRESS)
+    |   NOTIFICATION_FROM_NAME     display name            (falls back to MAIL_FROM_NAME)
+    |   FOCAL_POINT_REMINDER_CC    comma-separated, pre-filled in the CC box
+    |
+    */
+
+    'notifications' => [
+        'mailer'       => env('NOTIFICATION_MAILER', env('MAIL_MAILER', 'log')),
+        'from_address' => env('NOTIFICATION_FROM_ADDRESS', env('MAIL_FROM_ADDRESS')),
+        'from_name'    => env('NOTIFICATION_FROM_NAME', env('MAIL_FROM_NAME', env('APP_NAME'))),
+        'reminder_cc'  => env('FOCAL_POINT_REMINDER_CC', ''),
+    ],
+
 ];

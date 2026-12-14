@@ -16,10 +16,26 @@ class RoleController extends Controller
      */
     public function index(Request $request)
     {
-        $roles = Role::with('moduleAccesses')
-            ->withCount('employees')
-            ->latest()
-            ->paginate($request->get('per_page', 20));
+        $query = Role::with('moduleAccesses')->withCount('employees');
+
+        if ($request->filled('search')) {
+            $search = trim($request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('role_name', 'ilike', "%{$search}%")
+                  ->orWhere('description', 'ilike', "%{$search}%");
+            });
+        }
+
+        // Roles have no status column — "usage" filters by whether employees are assigned
+        if ($request->usage === 'in_use') {
+            $query->has('employees');
+        } elseif ($request->usage === 'unused') {
+            $query->doesntHave('employees');
+        }
+
+        $roles = $query->latest()
+            ->paginate($request->get('per_page', 20))
+            ->withQueryString();
 
         return view('roles.index', compact('roles'));
     }

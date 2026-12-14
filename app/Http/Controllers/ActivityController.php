@@ -75,21 +75,20 @@ class ActivityController extends Controller
 
         // Fixed status filter logic
         if ($request->filled('status')) {
-            $now = now();
+            // Day-based; an activity without end_date is a one-day activity.
+            $today = now()->toDateString();
             switch ($request->status) {
                 case 'upcoming':
-                    $query->where('start_date', '>', $now);
+                    $query->whereDate('start_date', '>', $today);
                     break;
                 case 'ongoing':
-                    $query->where('start_date', '<=', $now)
-                        ->where('end_date', '>=', $now);
+                    $query->whereDate('start_date', '<=', $today)
+                        ->whereRaw('COALESCE(end_date, start_date)::date >= ?', [$today]);
                     break;
                 case 'completed':
-                    $query->where('end_date', '<', $now);
+                    $query->whereRaw('COALESCE(end_date, start_date)::date < ?', [$today]);
                     break;
-                case 'cancelled':
-                    $query->where('is_cancelled', true);
-                    break;
+                // Activities have no cancellation field, so there is no 'cancelled' status.
             }
         }
 
@@ -98,7 +97,8 @@ class ActivityController extends Controller
         }
 
         if ($request->filled('end_date_to')) {
-            $query->whereDate(DB::raw('COALESCE(end_date, start_date)'), '<=', $request->end_date_to);
+            // whereDate() can't take a raw expression in Laravel 12 — compare the cast date directly
+            $query->whereRaw('COALESCE(end_date, start_date)::date <= ?', [$request->end_date_to]);
         }
 
         // Get paginated results
@@ -108,7 +108,14 @@ class ActivityController extends Controller
         // Preserve query parameters for pagination links
         $activities->appends($request->all());
 
-        return view('activities.index', compact('activities', 'hasSearch'));
+        // Activity-type dropdown built from the values actually stored
+        $activityTypes = Activity::whereNotNull('activity_type')
+            ->where('activity_type', '!=', '')
+            ->distinct()
+            ->orderBy('activity_type')
+            ->pluck('activity_type');
+
+        return view('activities.index', compact('activities', 'hasSearch', 'activityTypes'));
     }
 
     /**
@@ -151,7 +158,7 @@ class ActivityController extends Controller
 
             $validated = $request->validate([
                 'activity_title_en' => 'required_without:activity_title_ar|string|max:255',
-                'activity_title_ar' => 'nullable|string|max:255|required_without:activity_title_en',
+                'activity_title_ar' => 'required|string|max:255',
                 'activity_type' => 'required|string|max:100',
                 'projects' => 'nullable|array',
                 'start_date' => 'required|date',
@@ -162,9 +169,17 @@ class ActivityController extends Controller
                 'rp_component_id' => 'nullable|exists:rp_components,rp_components_id',
                 'rp_activities' => 'nullable|array',
                 'focal_points' => 'required|array|min:1',
+                'implementation_focal_point_id' => 'nullable|uuid|exists:employees,employee_id',
+                'reporting_focal_point_id' => 'nullable|uuid|exists:employees,employee_id',
                 'operational_support' => 'nullable|array',
                 'portfolios.*' => 'exists:portfolios,portfolio_id',
                 'maximum_capacity' => 'nullable|integer|min:0',
+            ], [
+                'focal_points.required' => 'Please select at least one data focal point.',
+                'focal_points.min'      => 'Please select at least one data focal point.',
+                'activity_title_ar.required' => 'The Arabic activity title is required.',
+            ], [
+                'maximum_capacity' => 'estimated number of participants',
             ]);
 
             $rpActivities = $request->input('rp_activities', []);
@@ -198,6 +213,12 @@ class ActivityController extends Controller
 
             if (empty($validated['activity_id'])) {
                 $validated['activity_id'] = (string) Str::uuid();
+            }
+
+            // Record who created the activity (logged-in employee)
+            $creator = Auth::guard('employee')->user();
+            if ($creator) {
+                $validated['created_by'] = $creator->employee_id;
             }
 
             $activity = Activity::create($validated);
@@ -295,6 +316,10 @@ class ActivityController extends Controller
             return redirect()->route('activities.index')
                 ->with('success', 'Activity created successfully.');
 
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            // Let Laravel show the field errors under each input (e.g. missing Arabic title)
+            DB::rollBack();
+            throw $e;
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Error creating activity: ' . $e->getMessage(), [
@@ -560,6 +585,7 @@ class ActivityController extends Controller
             ->get(['program_id', 'name', 'external_id']);
 
         $selected_program = $projects->pluck('parent_program_id')->unique()->toArray();
+        $selected_subprograms = $projects->pluck('program_id')->filter()->unique()->values()->toArray();
         $selected_project_ids = $projects->pluck('project_id')->unique()->toArray();
         $portfolios = Portfolio::orderBy('created_at', 'desc')->get(['portfolio_id', 'name', 'description', 'type', 'external_id']);
 
@@ -611,6 +637,7 @@ class ActivityController extends Controller
             'actionPlans',
             'programs',
             'selected_program',
+            'selected_subprograms',
             'selected_project_ids',
             'projects',
             'selected_action_plan_id',
@@ -635,7 +662,7 @@ class ActivityController extends Controller
 
         $validated = $request->validate([
             'activity_title_en' => 'required|string|max:255',
-            'activity_title_ar' => 'nullable|string|max:255',
+            'activity_title_ar' => 'required|string|max:255',
             'activity_type' => 'required|string|max:100',
             'projects' => 'nullable|array',
             'start_date' => 'required|date',
@@ -646,10 +673,18 @@ class ActivityController extends Controller
             'action_plan_id' => 'nullable|exists:action_plans,action_plan_id',
             'rp_component_id' => 'nullable|exists:rp_components,rp_components_id',
             'rp_activities' => 'nullable|array',
-            'focal_points' => 'nullable|array',
+            'focal_points' => 'required|array|min:1',
+            'implementation_focal_point_id' => 'nullable|uuid|exists:employees,employee_id',
+            'reporting_focal_point_id' => 'nullable|uuid|exists:employees,employee_id',
             'operational_support' => 'nullable|array',
             'maximum_capacity' => 'nullable|integer|min:0',
             'portfolios.*' => 'exists:portfolios,portfolio_id', 
+        ], [
+            'focal_points.required' => 'Please select at least one data focal point.',
+            'focal_points.min'      => 'Please select at least one data focal point.',
+            'activity_title_ar.required' => 'The Arabic activity title is required.',
+        ], [
+            'maximum_capacity' => 'estimated number of participants',
         ]);
         
         $rpActivities = $request->input('rp_activities', []);
@@ -937,14 +972,19 @@ class ActivityController extends Controller
         try {
             $request->validate([
                 'program_id' => 'required|uuid',
+                'subprogram_ids' => 'nullable|array',
+                'subprogram_ids.*' => 'uuid',
             ]);
 
             $programId = $request->program_id;
+            $subprogramIds = array_filter((array) $request->input('subprogram_ids', []));
 
             $projects = Project::with('program')
                 ->whereHas('program', function ($query) use ($programId) {
                     $query->where('parent_program_id', $programId);
                 })
+                // Narrow to the chosen sub-programs when any are selected
+                ->when(!empty($subprogramIds), fn ($q) => $q->whereIn('program_id', $subprogramIds))
                 ->orderBy('name')
                 ->get();
 
@@ -967,6 +1007,24 @@ class ActivityController extends Controller
                 'debug' => $request->all()
             ], 500);
         }
+    }
+
+    /**
+     * Sub-programs of a parent program (programs whose parent_program_id is
+     * the given program) — used by the activity create/edit forms.
+     */
+    public function getSubprogramsByProgram(Request $request)
+    {
+        $request->validate(['program_id' => 'required|uuid']);
+
+        $subprograms = Program::where('parent_program_id', $request->program_id)
+            ->orderBy('name')
+            ->get(['program_id', 'name', 'program_type']);
+
+        return response()->json([
+            'success' => true,
+            'subprograms' => $subprograms,
+        ]);
     }
 
     /**

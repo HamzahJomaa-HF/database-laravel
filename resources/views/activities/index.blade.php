@@ -99,12 +99,9 @@
                                     <label class="form-label fw-semibold">Activity Type</label>
                                     <select name="activity_type" class="form-control">
                                         <option value="">All Types</option>
-                                        <option value="Training"   {{ request('activity_type') == 'Training'   ? 'selected' : '' }}>Training</option>
-                                        <option value="Workshop"   {{ request('activity_type') == 'Workshop'   ? 'selected' : '' }}>Workshop</option>
-                                        <option value="Conference" {{ request('activity_type') == 'Conference' ? 'selected' : '' }}>Conference</option>
-                                        <option value="Seminar"    {{ request('activity_type') == 'Seminar'    ? 'selected' : '' }}>Seminar</option>
-                                        <option value="Meeting"    {{ request('activity_type') == 'Meeting'    ? 'selected' : '' }}>Meeting</option>
-                                        <option value="Event"      {{ request('activity_type') == 'Event'      ? 'selected' : '' }}>Event</option>
+                                        @foreach($activityTypes as $activityType)
+                                            <option value="{{ $activityType }}" {{ request('activity_type') == $activityType ? 'selected' : '' }}>{{ $activityType }}</option>
+                                        @endforeach
                                     </select>
                                 </div>
                                 <div class="col-md-4">
@@ -114,7 +111,6 @@
                                         <option value="upcoming"  {{ request('status') == 'upcoming'  ? 'selected' : '' }}>Upcoming</option>
                                         <option value="ongoing"   {{ request('status') == 'ongoing'   ? 'selected' : '' }}>Ongoing</option>
                                         <option value="completed" {{ request('status') == 'completed' ? 'selected' : '' }}>Completed</option>
-                                        <option value="cancelled" {{ request('status') == 'cancelled' ? 'selected' : '' }}>Cancelled</option>
                                     </select>
                                 </div>
                                 <div class="col-md-4">

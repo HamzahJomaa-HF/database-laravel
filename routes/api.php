@@ -20,7 +20,7 @@ use App\Http\Controllers\API\ProjectPortfolioController;
 // ============================================================================
 // PUBLIC API ROUTES (No authentication required - for Microsoft Forms)
 // ============================================================================
-Route::post('/activities', [ActivityController::class, 'store']);
+//Route::post('/activities', [ActivityController::class, 'store']);
 // ============================================================================
 // TOKEN GENERATION (Uses session auth - for employees to get tokens)
 // ============================================================================

@@ -232,7 +232,7 @@ class PortfolioController extends Controller
         // Filter by associated COP
         if ($request->has('cop_id') && $request->cop_id != '') {
             $query->whereHas('cops', function($q) use ($request) {
-                $q->where('cop_id', $request->cop_id);
+                $q->where('cops.cop_id', $request->cop_id);
             });
         }
         
@@ -244,7 +244,14 @@ class PortfolioController extends Controller
         
         // Get COPs for filter dropdown
         $cops = Cop::orderBy('cop_name')->get();
+
+        // Type dropdown: the known types plus any other value stored in the data
+        $types = collect([
+            'Active Citizenship', 'Education & Digital Transformation', 'Public Health & Wellbeing',
+            'Sustainability & Climate Action', 'Socio-economic Development', 'Regional',
+        ])->merge(Portfolio::whereNotNull('type')->where('type', '!=', '')->distinct()->pluck('type'))
+          ->unique()->values();
         
-        return view('portfolios.index', compact('portfolios', 'cops'));
+        return view('portfolios.index', compact('portfolios', 'cops', 'types'));
     }
 }

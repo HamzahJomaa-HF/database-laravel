@@ -69,6 +69,22 @@ class Employee extends Authenticatable
     
     return $this->role->moduleAccesses;
 }
+    /**
+     * Strictly Super Admin (role name contains "super" and "admin", e.g.
+     * "Super Admin" / "Super Administrator"). Narrower than hasFullAccess(),
+     * which also covers plain Admin roles and broad full-access roles.
+     */
+    public function isSuperAdmin(): bool
+    {
+        if (!$this->role_id || !$this->role) {
+            return false;
+        }
+
+        $name = strtolower($this->role->role_name);
+
+        return str_contains($name, 'super') && str_contains($name, 'admin');
+    }
+
      public function hasFullAccess(): bool
     {
        if (!$this->role_id) {
