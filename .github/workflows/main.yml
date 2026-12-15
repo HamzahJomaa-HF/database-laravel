@@ -92,9 +92,10 @@ jobs:
             ln -sfn "$SHARED_DIR/storage" "$RELEASE_DIR/storage"
             ln -sfn "$SHARED_DIR/bootstrap/cache" "$RELEASE_DIR/bootstrap/cache"
 
-            # .env handling
-            if [ -n "${{ secrets.LARAVEL_ENV }}" ]; then
-              echo "${{ secrets.LARAVEL_ENV }}" | sudo tee "$SHARED_DIR/.env" >/dev/null
+                        # .env handling: keep the server's own file, never overwrite it
+            if [ ! -s "$SHARED_DIR/.env" ]; then
+              echo "ERROR: $SHARED_DIR/.env is missing or empty"
+              exit 1
             fi
             ln -sfn "$SHARED_DIR/.env" "$RELEASE_DIR/.env"
 
