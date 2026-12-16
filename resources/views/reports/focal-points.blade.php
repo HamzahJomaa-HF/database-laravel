@@ -271,9 +271,9 @@
                                     ? trim($fp->employee->first_name . ' ' . $fp->employee->last_name)
                                     : $fp->name)->filter()->values();
                                 $creatorName = $activity->creator ? trim($activity->creator->first_name . ' ' . $activity->creator->last_name) : null;
-                                $empName = fn ($e) => $e ? trim($e->first_name . ' ' . $e->last_name) : null;
-                                $implName = $empName($activity->implementationFocalPoint);
-                                $repName  = $empName($activity->reportingFocalPoint);
+                                $empNames = fn ($list) => $list->map(fn ($e) => trim($e->first_name . ' ' . $e->last_name))->filter()->implode(', ') ?: null;
+                                $implName = $empNames($activity->implementationFocalPoints);
+                                $repName  = $empNames($activity->reportingFocalPoints);
                             @endphp
                             <tr>
                                 <td>

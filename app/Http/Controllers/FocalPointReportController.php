@@ -66,8 +66,8 @@ class FocalPointReportController extends Controller
             $activities = $query
                 ->with([
                     'creator:employee_id,first_name,last_name',
-                    'implementationFocalPoint:employee_id,first_name,last_name',
-                    'reportingFocalPoint:employee_id,first_name,last_name',
+                    'implementationFocalPoints:employee_id,first_name,last_name',
+                    'reportingFocalPoints:employee_id,first_name,last_name',
                     'focalPoints' => fn ($q) => $q->whereNull('activity_focal_points.deleted_at')
                         ->with('employee:employee_id,first_name,last_name,email'),
                 ])

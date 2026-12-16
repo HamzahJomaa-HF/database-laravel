@@ -62,8 +62,6 @@ class Activity extends Model
         'venue',
        'maximum_capacity',
         'created_by',
-        'implementation_focal_point_id',
-        'reporting_focal_point_id',
     ];
 
     protected $casts = [
@@ -135,19 +133,29 @@ class Activity extends Model
     }
 
     /**
-     * Implementation Focal Point: responsible for implementing / executing the activity in the field.
+     * Implementation Focal Points: responsible for implementing / executing the activity in the field.
+     * Employees, names only (no access / emails). Pivot: activity_role_focal_points (role = implementation).
      */
-    public function implementationFocalPoint()
+    public function implementationFocalPoints()
     {
-        return $this->belongsTo(Employee::class, 'implementation_focal_point_id', 'employee_id');
+        return $this->roleFocalPoints('implementation');
     }
 
     /**
-     * Reporting Focal Point: responsible for documenting and submitting the activity report.
+     * Reporting Focal Points: responsible for documenting and submitting the activity report.
+     * Employees, names only (no access / emails). Pivot: activity_role_focal_points (role = reporting).
      */
-    public function reportingFocalPoint()
+    public function reportingFocalPoints()
     {
-        return $this->belongsTo(Employee::class, 'reporting_focal_point_id', 'employee_id');
+        return $this->roleFocalPoints('reporting');
+    }
+
+    private function roleFocalPoints(string $role)
+    {
+        return $this->belongsToMany(Employee::class, 'activity_role_focal_points', 'activity_id', 'employee_id', 'activity_id', 'employee_id')
+            ->withPivotValue('role', $role)
+            ->withTimestamps()
+            ->orderBy('employees.first_name');
     }
 
     /**

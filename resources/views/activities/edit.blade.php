@@ -537,57 +537,63 @@
         <span class="text-muted small">Implementation, data and reporting focal points for this activity</span>
     </div>
     <div class="section-body">
-        {{-- Focal point classification: Implementation & Reporting (employee names only) --}}
+        {{-- Focal point classification: Implementation & Reporting (employees, names only — several allowed) --}}
         @php
+            $selectedImplementation = array_map('strval', (array) old('implementation_focal_points', $selected_implementation ?? []));
+            $selectedReporting = array_map('strval', (array) old('reporting_focal_points', $selected_reporting ?? []));
             // Super Admins are not offered as implementation / reporting focal points
             $roleEmployees = \Illuminate\Support\Facades\DB::table('employees')
                 ->leftJoin('roles', 'roles.role_id', '=', 'employees.role_id')
                 ->whereNull('employees.deleted_at')
-                ->where(function ($q) use ($activity) {
+                ->where(function ($q) use ($selectedImplementation, $selectedReporting) {
                     $q->whereNull('roles.role_name')
                       ->orWhereRaw("NOT (roles.role_name ILIKE '%super%' AND roles.role_name ILIKE '%admin%')")
-                // keep whoever is already assigned visible, so saving never drops them
-                ->orWhereIn('employees.employee_id', array_filter([$activity->implementation_focal_point_id, $activity->reporting_focal_point_id]));
+                      // keep whoever is already assigned visible, so saving never drops them
+                      ->orWhereIn('employees.employee_id', array_merge($selectedImplementation, $selectedReporting));;
                 })
                 ->orderBy('employees.first_name')
                 ->get(['employees.employee_id', 'employees.first_name', 'employees.last_name']);
-            $selectedImplementation = old('implementation_focal_point_id', $activity->implementation_focal_point_id);
-            $selectedReporting = old('reporting_focal_point_id', $activity->reporting_focal_point_id);
         @endphp
         <div class="row mb-4">
             <div class="col-md-6 mb-3 mb-md-0">
-                <label for="implementation_focal_point_id" class="form-label fw-semibold mb-1">
-                    Implementation Focal Point
+                <label for="implementation_focal_points" class="form-label fw-semibold mb-1">
+                    Implementation Focal Points
                 </label>
-                <div class="form-text mt-0 mb-2">Responsible for the actual implementation and execution of the activity in the field.</div>
-                <select id="implementation_focal_point_id" name="implementation_focal_point_id"
-                        class="form-control role-focal-select @error('implementation_focal_point_id') is-invalid @enderror">
-                    <option value="">Select implementation focal point</option>
+                <div class="form-text mt-0 mb-2">Responsible for the actual implementation and execution of the activity in the field. You can select more than one.</div>
+                <select id="implementation_focal_points" name="implementation_focal_points[]" multiple
+                        data-placeholder="Select implementation focal points"
+                        class="form-control role-focal-select @error('implementation_focal_points') is-invalid @enderror @error('implementation_focal_points.*') is-invalid @enderror">
                     @foreach($roleEmployees as $emp)
-                        <option value="{{ $emp->employee_id }}" {{ $selectedImplementation == $emp->employee_id ? 'selected' : '' }}>
+                        <option value="{{ $emp->employee_id }}" {{ in_array((string) $emp->employee_id, $selectedImplementation, true) ? 'selected' : '' }}>
                             {{ trim($emp->first_name . ' ' . $emp->last_name) }}
                         </option>
                     @endforeach
                 </select>
-                @error('implementation_focal_point_id')
+                @error('implementation_focal_points')
+                    <div class="invalid-feedback d-block">{{ $message }}</div>
+                @enderror
+                @error('implementation_focal_points.*')
                     <div class="invalid-feedback d-block">{{ $message }}</div>
                 @enderror
             </div>
             <div class="col-md-6">
-                <label for="reporting_focal_point_id" class="form-label fw-semibold mb-1">
-                    Reporting Focal Point
+                <label for="reporting_focal_points" class="form-label fw-semibold mb-1">
+                    Reporting Focal Points
                 </label>
-                <div class="form-text mt-0 mb-2">Responsible for documenting and submitting the activity report, including what took place and the outcomes.</div>
-                <select id="reporting_focal_point_id" name="reporting_focal_point_id"
-                        class="form-control role-focal-select @error('reporting_focal_point_id') is-invalid @enderror">
-                    <option value="">Select reporting focal point</option>
+                <div class="form-text mt-0 mb-2">Responsible for documenting and submitting the activity report, including what took place and the outcomes. You can select more than one.</div>
+                <select id="reporting_focal_points" name="reporting_focal_points[]" multiple
+                        data-placeholder="Select reporting focal points"
+                        class="form-control role-focal-select @error('reporting_focal_points') is-invalid @enderror @error('reporting_focal_points.*') is-invalid @enderror">
                     @foreach($roleEmployees as $emp)
-                        <option value="{{ $emp->employee_id }}" {{ $selectedReporting == $emp->employee_id ? 'selected' : '' }}>
+                        <option value="{{ $emp->employee_id }}" {{ in_array((string) $emp->employee_id, $selectedReporting, true) ? 'selected' : '' }}>
                             {{ trim($emp->first_name . ' ' . $emp->last_name) }}
                         </option>
                     @endforeach
                 </select>
-                @error('reporting_focal_point_id')
+                @error('reporting_focal_points')
+                    <div class="invalid-feedback d-block">{{ $message }}</div>
+                @enderror
+                @error('reporting_focal_points.*')
                     <div class="invalid-feedback d-block">{{ $message }}</div>
                 @enderror
             </div>
@@ -1124,11 +1130,14 @@
         });
         
         // Initialize the custom multiple select for focal points
-        $('.role-focal-select').select2({
-            placeholder: 'Select an employee...',
-            allowClear: true,
-            width: '100%'
-        });
+        $('.role-focal-select').each(function () {
+                $(this).select2({
+                    placeholder: $(this).data('placeholder') || 'Select employees...',
+                    allowClear: true,
+                    closeOnSelect: false,
+                    width: '100%'
+                });
+            });
 
         $('#focal_points_select').select2({
             placeholder: 'Select data focal points...',

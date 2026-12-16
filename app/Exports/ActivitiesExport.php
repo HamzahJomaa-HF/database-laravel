@@ -26,7 +26,7 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
 
     public function query()
     {
-        $query = Activity::query()->with(['creator', 'implementationFocalPoint', 'reportingFocalPoint']);
+        $query = Activity::query()->with(['creator', 'implementationFocalPoints', 'reportingFocalPoints']);
 
         // Scope activities to the logged-in employee's own focal-point assignments,
         // unless they can see all Activities records — matches the scoping applied
@@ -94,9 +94,9 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             'Content / Network',      // Content and network description
             'Experts',                // Experts involved
             'Status',                 // Status (planned/upcoming/ongoing/completed/cancelled)
-            'Implementation Focal Point', // Implements / executes the activity
-            'Data Focal Point',       // Participant data (existing focal points)
-            'Reporting Focal Point',  // Documents & submits the activity report
+            'Implementation Focal Points', // Implements / executes the activity
+            'Data Focal Points',      // Participant data (existing focal points)
+            'Reporting Focal Points',  // Documents & submits the activity report
             'Created By',             // Employee who created the activity
             'Created At',             // When the activity was created
         ];
@@ -167,9 +167,9 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             $activity->content_network ?? '',      // Content / Network
             $activity->experts ?? '',              // Experts
             $status,                               // Status
-            $this->employeeName($activity->implementationFocalPoint), // Implementation Focal Point
+            $this->employeeNames($activity->implementationFocalPoints), // Implementation Focal Points
             $focalPoints ?: '',                    // Data Focal Point
-            $this->employeeName($activity->reportingFocalPoint),      // Reporting Focal Point
+            $this->employeeNames($activity->reportingFocalPoints),      // Reporting Focal Points
             $activity->creator
                 ? trim($activity->creator->first_name . ' ' . $activity->creator->last_name)
                 : '',                              // Created By
@@ -179,9 +179,9 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
         ];
     }
     
-    private function employeeName($employee): string
+    private function employeeNames($employees): string
     {
-        return $employee ? trim($employee->first_name . ' ' . $employee->last_name) : '';
+        return $employees->map(fn ($e) => trim($e->first_name . ' ' . $e->last_name))->filter()->implode(', ');
     }
 
     public function styles(Worksheet $sheet)

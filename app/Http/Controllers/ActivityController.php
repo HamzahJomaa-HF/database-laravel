@@ -169,8 +169,10 @@ class ActivityController extends Controller
                 'rp_component_id' => 'nullable|exists:rp_components,rp_components_id',
                 'rp_activities' => 'nullable|array',
                 'focal_points' => 'required|array|min:1',
-                'implementation_focal_point_id' => 'nullable|uuid|exists:employees,employee_id',
-                'reporting_focal_point_id' => 'nullable|uuid|exists:employees,employee_id',
+                'implementation_focal_points' => 'nullable|array',
+                'implementation_focal_points.*' => 'uuid|exists:employees,employee_id',
+                'reporting_focal_points' => 'nullable|array',
+                'reporting_focal_points.*' => 'uuid|exists:employees,employee_id',
                 'operational_support' => 'nullable|array',
                 'portfolios.*' => 'exists:portfolios,portfolio_id',
                 'maximum_capacity' => 'nullable|integer|min:0',
@@ -221,7 +223,9 @@ class ActivityController extends Controller
                 $validated['created_by'] = $creator->employee_id;
             }
 
+            unset($validated['implementation_focal_points'], $validated['reporting_focal_points']);
             $activity = Activity::create($validated);
+            $this->syncRoleFocalPoints($activity, $request);
 
             // Handle Projects
             if (!empty($projects)) {
@@ -586,6 +590,8 @@ class ActivityController extends Controller
 
         $selected_program = $projects->pluck('parent_program_id')->unique()->toArray();
         $selected_subprograms = $projects->pluck('program_id')->filter()->unique()->values()->toArray();
+        $selected_implementation = $activity->implementationFocalPoints()->pluck('employees.employee_id')->all();
+        $selected_reporting = $activity->reportingFocalPoints()->pluck('employees.employee_id')->all();
         $selected_project_ids = $projects->pluck('project_id')->unique()->toArray();
         $portfolios = Portfolio::orderBy('created_at', 'desc')->get(['portfolio_id', 'name', 'description', 'type', 'external_id']);
 
@@ -638,6 +644,8 @@ class ActivityController extends Controller
             'programs',
             'selected_program',
             'selected_subprograms',
+            'selected_implementation',
+            'selected_reporting',
             'selected_project_ids',
             'projects',
             'selected_action_plan_id',
@@ -652,6 +660,17 @@ class ActivityController extends Controller
     /**
      * Update the specified activity in storage.
      */
+    /**
+     * Save the Implementation and Reporting focal points (multiple employees each).
+     */
+    private function syncRoleFocalPoints(Activity $activity, Request $request): void
+    {
+        $clean = fn ($ids) => array_values(array_unique(array_filter((array) $ids)));
+
+        $activity->implementationFocalPoints()->sync($clean($request->input('implementation_focal_points', [])));
+        $activity->reportingFocalPoints()->sync($clean($request->input('reporting_focal_points', [])));
+    }
+
     public function update(Request $request, $id)
     {
         $activity = Activity::findOrFail($id);
@@ -674,8 +693,10 @@ class ActivityController extends Controller
             'rp_component_id' => 'nullable|exists:rp_components,rp_components_id',
             'rp_activities' => 'nullable|array',
             'focal_points' => 'required|array|min:1',
-            'implementation_focal_point_id' => 'nullable|uuid|exists:employees,employee_id',
-            'reporting_focal_point_id' => 'nullable|uuid|exists:employees,employee_id',
+            'implementation_focal_points' => 'nullable|array',
+            'implementation_focal_points.*' => 'uuid|exists:employees,employee_id',
+            'reporting_focal_points' => 'nullable|array',
+            'reporting_focal_points.*' => 'uuid|exists:employees,employee_id',
             'operational_support' => 'nullable|array',
             'maximum_capacity' => 'nullable|integer|min:0',
             'portfolios.*' => 'exists:portfolios,portfolio_id', 
@@ -722,7 +743,9 @@ class ActivityController extends Controller
             $validated['rp_activities'] = null;
         }
 
+        unset($validated['implementation_focal_points'], $validated['reporting_focal_points']);
         $activity->update($validated);
+        $this->syncRoleFocalPoints($activity, $request);
 
         // Update projects
         $projects = array_values(array_filter($projects));
