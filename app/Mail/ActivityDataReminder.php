@@ -2,21 +2,23 @@
 
 namespace App\Mail;
 
-use App\Models\Activity;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 /**
- * Reminder to a data focal point: the activity has ended and its
- * participant data has not been entered yet.
+ * Daily reminder to a data focal point: one email listing all of their
+ * activities that have ended and have no participant data yet.
  */
 class ActivityDataReminder extends Mailable
 {
     use Queueable, SerializesModels;
 
+    /** @param Collection<int, \App\Models\Activity> $activities */
     public function __construct(
-        public Activity $activity,
+        public Collection $activities,
         public string $recipientName,
     ) {
     }
@@ -29,24 +31,28 @@ class ActivityDataReminder extends Mailable
             $this->from($from, config('activities.notifications.from_name'));
         }
 
-        $title = $this->activity->activity_title_en ?: $this->activity->activity_title_ar;
+        $today = now(config('activities.data_reminder.timezone'))->toDateString();
+        $rows = $this->activities->map(function ($activity) use ($today) {
+            $ended = $activity->end_date ?? $activity->start_date;
+            $days = $ended ? (int) Carbon::parse($ended->toDateString())->diffInDays(Carbon::parse($today)) : null;
+
+            return [
+                'title'    => $activity->activity_title_en ?: $activity->activity_title_ar,
+                'title_ar' => $activity->activity_title_en ? $activity->activity_title_ar : null,
+                'meta'     => implode(' · ', array_filter([$activity->folder_name ?? $activity->external_id, $activity->venue])),
+                'ended'    => $ended?->format('d M Y'),
+                'ago'      => $days === null ? null : ($days === 1 ? 'yesterday' : "{$days} days ago"),
+            ];
+        })->values();
 
         return $this
-            ->subject('Reminder: Please enter the data for "' . $title . '"')
+            ->subject($rows->count() === 1
+                ? 'Reminder: Please enter the data for "' . $rows[0]['title'] . '"'
+                : "Reminder: {$rows->count()} activities are waiting for their data")
             ->view('emails.activity-data-reminder')
             ->with([
-                'details' => array_filter([
-                    'Activity (EN)' => $this->activity->activity_title_en,
-                    'Activity (AR)' => $this->activity->activity_title_ar,
-                    'Activity ID'   => $this->activity->folder_name ?? $this->activity->external_id,
-                    'Type'          => $this->activity->activity_type,
-                    'Start date'    => $this->activity->start_date?->format('d M Y'),
-                    'End date'      => $this->activity->end_date?->format('d M Y'),
-                    'Schedule'      => implode('; ', $this->activity->scheduleLines()),
-                    'Venue'         => $this->activity->venue,
-                    'Project(s)'    => $this->activity->assignedProjects->pluck('name')->implode(', '),
-                ]),
-                'dataEntryUrl' => config('activities.notifications.data_entry_url'),
+                'rows'          => $rows,
+                'activitiesUrl' => config('activities.notifications.activities_url'),
             ]);
     }
 }

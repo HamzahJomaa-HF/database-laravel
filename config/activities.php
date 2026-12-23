@@ -97,8 +97,8 @@ return [
         'from_address' => env('NOTIFICATION_FROM_ADDRESS', env('MAIL_FROM_ADDRESS')),
         'from_name'    => env('NOTIFICATION_FROM_NAME', env('MAIL_FROM_NAME', env('APP_NAME'))),
         'reminder_cc'  => env('FOCAL_POINT_REMINDER_CC', ''),
-        // Page opened by the "Enter participant data" button in the data reminder email
-        'data_entry_url' => env('DATA_ENTRY_URL', 'https://nova.hariri-foundation.com/activity-users'),
+        // Page opened by the "Open Activities" button in the data reminder email
+        'activities_url' => env('ACTIVITIES_URL', 'https://nova.hariri-foundation.com/activities'),
     ],
 
     /*
@@ -112,7 +112,7 @@ return [
     */
 
     'data_reminder' => [
-        'start_date' => env('DATA_REMINDER_START_DATE', '2026-12-23'),
+        'start_date' => env('DATA_REMINDER_START_DATE', '2026-09-23'),
         'time'       => '09:00',
         'timezone'   => 'Asia/Beirut',
     ],

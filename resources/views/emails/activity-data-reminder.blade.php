@@ -14,15 +14,31 @@
                             <p style="margin:0 0 16px;">Dear {{ $recipientName }},</p>
 
                             <p style="margin:0 0 16px;">
-                                The activity below has ended, and its participant data has not been entered in Nova yet.
-                                <strong>Please enter the data for this activity.</strong>
+                                @if($rows->count() === 1)
+                                    The activity below has ended, and its participant data has not been entered in Nova yet.
+                                    <strong>Please enter the data for this activity.</strong>
+                                @else
+                                    The <strong>{{ $rows->count() }} activities</strong> below have ended, and their participant data has not been entered in Nova yet.
+                                    <strong>Please enter the data for each one.</strong>
+                                @endif
                             </p>
 
                             <table role="presentation" width="100%" cellpadding="10" cellspacing="0" style="border-collapse:collapse; border:1px solid #555; margin-bottom:20px;">
-                                @foreach($details as $label => $value)
+                                <tr>
+                                    <td style="border:1px solid #555; font-weight:bold;">Activity</td>
+                                    <td style="border:1px solid #555; font-weight:bold; width:110px;">Ended</td>
+                                </tr>
+                                @foreach($rows as $row)
                                     <tr>
-                                        <td style="border:1px solid #555; font-weight:bold; width:30%;">{{ $label }}</td>
-                                        <td style="border:1px solid #555;" dir="auto">{{ $value }}</td>
+                                        <td style="border:1px solid #555;">
+                                            <strong>{{ $row['title'] }}</strong>
+                                            @if($row['title_ar'])<div dir="rtl" style="text-align:left;">{{ $row['title_ar'] }}</div>@endif
+                                            @if($row['meta'])<div style="color:#b0b0b0; font-size:13px;">{{ $row['meta'] }}</div>@endif
+                                        </td>
+                                        <td style="border:1px solid #555; white-space:nowrap; vertical-align:top;">
+                                            {{ $row['ended'] }}
+                                            @if($row['ago'])<div style="color:#ff8a80; font-size:13px;">{{ $row['ago'] }}</div>@endif
+                                        </td>
                                     </tr>
                                 @endforeach
                             </table>
@@ -30,18 +46,18 @@
                             <table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:20px;">
                                 <tr>
                                     <td style="background-color:#0a58ca; border-radius:4px;">
-                                        <a href="{{ $dataEntryUrl }}" style="display:inline-block; padding:10px 20px; color:#ffffff; text-decoration:none; font-weight:bold;">Enter participant data</a>
+                                        <a href="{{ $activitiesUrl }}" style="display:inline-block; padding:10px 20px; color:#ffffff; text-decoration:none; font-weight:bold;">Open Activities</a>
                                     </td>
                                 </tr>
                             </table>
 
                             <p style="margin:0 0 16px;">
-                                <strong>No data for this activity?</strong>
-                                Open the Activities page in Nova and set the <strong>Contains Data</strong> dropdown for this activity to <strong>No data</strong>.
+                                <strong>No data for an activity?</strong>
+                                Open the Activities page in Nova and set the <strong>Contains Data</strong> dropdown for that activity to <strong>No data</strong>.
                             </p>
 
                             <p style="margin:0 0 16px; color:#b0b0b0; font-size:13px;">
-                                You will receive this reminder every day at 9:00 AM until the data is imported. If the activity contains no data, change its status to "No data".
+                                You will receive this reminder every day at 9:00 AM until the data is imported. If an activity contains no data, change its status to "No data".
                             </p>
 
                             <p style="margin:0;">Thank you,</p>
