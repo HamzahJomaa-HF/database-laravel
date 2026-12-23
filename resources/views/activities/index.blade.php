@@ -128,6 +128,24 @@
                                     <input type="text" name="venue" value="{{ request('venue') }}"
                                            class="form-control" placeholder="Search by venue">
                                 </div>
+                                <div class="col-md-4">
+                                    <label class="form-label fw-semibold" for="parentVenueFilter">Parent Venue</label>
+                                    <select name="parent_venue" id="parentVenueFilter" class="form-control">
+                                        <option value="">All Parent Venues</option>
+                                        @foreach(\App\Support\Venues::parents() as $parentVenue)
+                                            <option value="{{ $parentVenue }}" {{ request('parent_venue') === $parentVenue ? 'selected' : '' }}>{{ $parentVenue }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label fw-semibold" for="containsDataFilter">Contains Data</label>
+                                    <select name="contains_data" id="containsDataFilter" class="form-control">
+                                        <option value="">All</option>
+                                        <option value="1" {{ request('contains_data') === '1' ? 'selected' : '' }}>Yes</option>
+                                        <option value="0" {{ request('contains_data') === '0' ? 'selected' : '' }}>No data</option>
+                                        <option value="unset" {{ request('contains_data') === 'unset' ? 'selected' : '' }}>Not set</option>
+                                    </select>
+                                </div>
                                 <div class="col-12">
                                     <div class="d-flex gap-2">
                                         <button type="submit" class="btn btn-primary">
@@ -180,6 +198,7 @@
                                     <th style="width: 200px;">Dates & Duration</th>
                                     <th style="width: 150px;">Location</th>
                                     <th style="width: 150px;">Type & Status</th>
+                                    <th style="width: 130px;">Contains Data</th>
                                     <th style="width: 100px;" class="text-center">Actions</th>
                                 </tr>
                             </thead>
@@ -245,9 +264,12 @@
                                             @if($activity->start_date && $activity->end_date)
                                             <div>
                                                 <span class="text-muted">Duration:</span> 
-                                                {{ \Carbon\Carbon::parse($activity->start_date)->diffInDays($activity->end_date) + 1 }} days
+                                                {{ $activity->schedule_type === 'multi_day' ? count($activity->schedule_days) : \Carbon\Carbon::parse($activity->start_date)->diffInDays($activity->end_date) + 1 }} days
                                             </div>
                                             @endif
+                                            @foreach($activity->scheduleLines() as $line)
+                                            <div class="text-muted">{{ $line }}</div>
+                                            @endforeach
                                         </div>
                                     </td>
 
@@ -258,6 +280,9 @@
                                             <i class="bi bi-geo-alt text-muted me-2 small"></i>
                                             <span class="small">{{ $activity->venue }}</span>
                                         </div>
+                                        @if($activity->parent_venue && $activity->parent_venue !== $activity->venue)
+                                        <div class="small text-muted">{{ $activity->parent_venue }}</div>
+                                        @endif
                                         @endif
                                         @if($activity->city || $activity->country)
                                         <div class="small">
@@ -299,6 +324,22 @@
                                         </div>
                                     </td>
 
+                                    {{-- Contains Data (saved on change) --}}
+                                    <td>
+                                        @canDo('Activities', 'edit')
+                                        <select class="form-select form-select-sm contains-data-select"
+                                                data-url="{{ route('activities.contains-data.update', $activity->activity_id) }}"
+                                                aria-label="Contains data"
+                                                autocomplete="off">
+                                            <option value="" {{ $activity->contains_data === null ? 'selected' : '' }}>Not set</option>
+                                            <option value="1" {{ $activity->contains_data === true ? 'selected' : '' }}>Yes</option>
+                                            <option value="0" {{ $activity->contains_data === false ? 'selected' : '' }}>No data</option>
+                                        </select>
+                                        @else
+                                        <span class="small">{{ match ($activity->contains_data) { true => 'Yes', false => 'No data', default => 'Not set' } }}</span>
+                                        @endcanDo
+                                    </td>
+
                                     {{-- Actions --}}
                                     <td>
                                         <div class="text-center">
@@ -331,7 +372,7 @@
                                 </tr>
                                 @empty
                                 <tr>
-                                    <td colspan="6" class="py-5 text-center bg-light">
+                                    <td colspan="7" class="py-5 text-center bg-light">
                                         <div class="py-4">
                                             <i class="bi bi-calendar-x display-4 text-muted opacity-50 mb-3"></i>
                                             <h5 class="fw-bold text-muted mb-3">No activities found</h5>
@@ -850,6 +891,42 @@ document.addEventListener('DOMContentLoaded', function() {
     toasts.forEach(toastEl => {
         const toast = new bootstrap.Toast(toastEl, { delay: 5000 });
         toast.show();
+    });
+
+    // "Contains data" dropdowns: save on change, restore the old value on failure
+    document.querySelectorAll('.contains-data-select').forEach(select => {
+        let savedValue = select.value;
+        select.addEventListener('change', async function() {
+            select.disabled = true;
+            select.classList.remove('is-valid', 'is-invalid');
+            try {
+                const response = await fetch(select.dataset.url, {
+                    method: 'PATCH',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+                    },
+                    body: JSON.stringify({ contains_data: select.value === '' ? null : select.value === '1' })
+                });
+                if (!response.ok) {
+                    throw new Error(response.status === 403
+                        ? 'You are not allowed to edit this activity.'
+                        : 'Could not save. Please refresh the page and try again.');
+                }
+                const result = await response.json();
+                savedValue = result.contains_data === null ? '' : (result.contains_data ? '1' : '0');
+                select.value = savedValue;
+                select.classList.add('is-valid');
+                setTimeout(() => select.classList.remove('is-valid'), 1500);
+            } catch (error) {
+                select.value = savedValue;
+                select.classList.add('is-invalid');
+                alert(error.message);
+            } finally {
+                select.disabled = false;
+            }
+        });
     });
 
     // Bulk Selection Functionality

@@ -244,19 +244,25 @@
     @livewireStyles
     
     @yield('styles')
+
+    {{-- Phone / tablet layout: must stay after the page styles --}}
+    <link rel="stylesheet" href="{{ asset('css/mobile.css') }}?v={{ @filemtime(public_path('css/mobile.css')) }}">
 </head>
 <body>
 
     {{-- Sidebar --}}
-    <div class="sidebar-wrapper">
+    <div class="sidebar-wrapper" id="appSidebar">
         @include('layouts.navigation')
     </div>
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
     {{-- Top Navbar --}}
     <nav class="navbar navbar-expand-lg navbar-light shadow-sm fixed-top top-navbar">
         <div class="container-fluid">
             <div class="d-flex align-items-center w-100">
-               
+                <button type="button" class="sidebar-toggle" id="sidebarToggle" aria-label="Menu" aria-controls="appSidebar" aria-expanded="false">
+                    <i class="bi bi-list"></i>
+                </button>
 
                 <div class="ms-auto d-flex align-items-center">
                     <ul class="navbar-nav flex-row align-items-center">
@@ -280,6 +286,7 @@
                                     <div class="text-muted small">{{ Auth::user()->employee_type }}</div>
                                 </div>
                                 <div class="position-relative">
+                                    <i class="bi bi-person-circle fs-3 text-primary d-md-none" style="margin: 0; width: auto;"></i>
                                     <span class="position-absolute bottom-0 end-0 p-1 bg-success border border-2 border-white rounded-circle">
                                         <span class="visually-hidden">Online</span>
                                     </span>
@@ -371,6 +378,8 @@
             });
         });
     </script>
+
+    <script src="{{ asset('js/mobile.js') }}?v={{ @filemtime(public_path('js/mobile.js')) }}"></script>
 
     {{-- 🔥 LIVEWIRE SCRIPTS --}}
     @livewireScripts

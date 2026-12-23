@@ -31,7 +31,7 @@
                                         <td style="border:1px solid #555; font-weight:bold;">Value</td>
                                     </tr>
                                     <tr>
-                                        <td style="border:1px solid #555;">Activities Assigned to You</td>
+                                        <td style="border:1px solid #555;">Your Activities (excluding "No data")</td>
                                         <td style="border:1px solid #555;">{{ $summary['total'] }}</td>
                                     </tr>
                                     <tr>

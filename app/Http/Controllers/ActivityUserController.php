@@ -47,7 +47,7 @@ class ActivityUserController extends Controller
         if($request->filled('venue')) {
             $venue = $request->venue;
             $query->whereHas('activity', function ($activityQuery) use ($venue) {
-                $activityQuery->whereRaw('LOWER(TRIM(venue)) = ?', [mb_strtolower(trim($venue))]);
+                $activityQuery->atVenue($venue);
             });
         }
 
@@ -511,7 +511,7 @@ class ActivityUserController extends Controller
         if ($request->filled('venue')) {
             $venue = $request->venue;
             $query->whereHas('activity', function ($q) use ($venue) {
-                $q->whereRaw('LOWER(TRIM(venue)) = ?', [mb_strtolower(trim($venue))]);
+                $q->atVenue($venue);
             });
         }
 

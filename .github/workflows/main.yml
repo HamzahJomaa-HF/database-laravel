@@ -141,6 +141,8 @@ jobs:
             # =================================================================
             php artisan storage:link || true
             php artisan config:cache
+            # The migration may have run with the previous release's cached config, which has no venue list
+            php artisan venues:sync-parents
             php artisan route:cache || true
             php artisan view:cache || true
 
@@ -157,6 +159,11 @@ jobs:
 
             # Only writable dirs need www-data
             sudo chown -R www-data:www-data "$SHARED_DIR/storage" "$SHARED_DIR/bootstrap/cache"
+
+            # Laravel scheduler (daily data reminder emails): rewritten on every deploy
+            echo "* * * * * www-data cd $APP_DIR/current && $(command -v php) artisan schedule:run >> /dev/null 2>&1" | sudo tee /etc/cron.d/nova-scheduler > /dev/null
+            sudo chmod 644 /etc/cron.d/nova-scheduler
+            sudo systemctl enable --now cron
 
             sudo systemctl reload php8.2-fpm || true
             sudo systemctl reload nginx || true

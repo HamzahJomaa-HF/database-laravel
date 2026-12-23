@@ -18,6 +18,9 @@
                             <p style="margin:0 0 12px;"><strong>Event Details:</strong></p>
                             <p style="margin:0;"><strong>Event Name:</strong> {{ trim($activity->activity_title_en . ' - ' . $activity->activity_title_ar, ' -') }}</p>
                             <p style="margin:0;"><strong>Date:</strong> {{ optional($activity->start_date)->format('Y-m-d') }}@if($activity->end_date && $activity->end_date != $activity->start_date) to {{ $activity->end_date->format('Y-m-d') }}@endif</p>
+                            @foreach($activity->scheduleLines() as $line)
+                            <p style="margin:0;">{{ $line }}</p>
+                            @endforeach
                             <p style="margin:0 0 16px;"><strong>Venue:</strong> {{ $activity->venue }}</p>
 
                             <p style="margin:0;">Thank you.</p>

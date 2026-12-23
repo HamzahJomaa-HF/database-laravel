@@ -45,6 +45,12 @@
                                     <td style="border:1px solid #555;">End Date</td>
                                     <td style="border:1px solid #555;">{{ optional($activity->end_date)->format('Y-m-d') }}</td>
                                 </tr>
+                                @if($activity->scheduleLines())
+                                <tr>
+                                    <td style="border:1px solid #555;">Schedule</td>
+                                    <td style="border:1px solid #555;">@foreach($activity->scheduleLines() as $line)<div>{{ $line }}</div>@endforeach</td>
+                                </tr>
+                                @endif
                                 <tr>
                                     <td style="border:1px solid #555;">Venue</td>
                                     <td style="border:1px solid #555;">{{ $activity->venue }}</td>

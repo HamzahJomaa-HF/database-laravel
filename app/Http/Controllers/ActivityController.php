@@ -25,9 +25,88 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Mail;
 use App\Mail\ActivityFocalPointAssigned;
 use App\Mail\ActivitySupportRequested;
+use App\Services\ActivityCalendarService;
+use App\Support\Venues;
+use Illuminate\Validation\Rule;
 
 class ActivityController extends Controller
 {
+    private const SCHEDULE_ATTRIBUTES = [
+        'schedule_days'              => 'days',
+        'schedule_days.*.date'       => 'date of day :position',
+        'schedule_days.*.start_time' => 'start time of day :position',
+        'schedule_days.*.end_time'   => 'end time of day :position',
+    ];
+
+    private const SCHEDULE_MESSAGES = [
+        'end_time.after'                           => 'The end time must be after the start time.',
+        'schedule_days.required'                   => 'Please add at least 2 days.',
+        'schedule_days.min'                        => 'A multi-day activity needs at least 2 days.',
+        'schedule_days.*.date.required'            => 'Day :position: the date is required.',
+        'schedule_days.*.date.distinct'            => 'Day :position: this date is used more than once.',
+        'schedule_days.*.start_time.required_with' => 'Day :position: enter the start time too.',
+        'schedule_days.*.end_time.required_with'   => 'Day :position: enter the end time too.',
+        'schedule_days.*.end_time.after'           => 'Day :position: the end time must be after the start time.',
+    ];
+
+    /** Validation for the 3 schedule options (see activities/partials/schedule-fields). */
+    private function scheduleRules(Request $request): array
+    {
+        $rules = ['schedule_type' => 'nullable|in:dates,datetime,multi_day'];
+
+        if ($request->schedule_type === 'multi_day') {
+            return $rules + [
+                'schedule_days'              => 'required|array|min:2|max:60',
+                'schedule_days.*.date'       => 'required|date_format:Y-m-d|distinct',
+                'schedule_days.*.start_time' => 'nullable|date_format:H:i|required_with:schedule_days.*.end_time',
+                'schedule_days.*.end_time'   => 'nullable|date_format:H:i|required_with:schedule_days.*.start_time|after:schedule_days.*.start_time',
+            ];
+        }
+
+        $rules += [
+            'start_date' => 'required|date',
+            'end_date'   => 'nullable|date|after_or_equal:start_date',
+        ];
+
+        if ($request->schedule_type === 'datetime') {
+            $rules += [
+                'start_time' => 'required|date_format:H:i',
+                'end_time'   => 'required|date_format:H:i|after:start_time',
+            ];
+        }
+
+        return $rules;
+    }
+
+    /**
+     * Complete the validated data with every schedule column, clearing those of
+     * the options not chosen. For a multi-day activity start_date / end_date are
+     * its first and last day, so filters, reports and reminders keep working.
+     */
+    private function withSchedule(array $validated): array
+    {
+        $type = $validated['schedule_type'] ?? 'dates';
+        $schedule = [
+            'schedule_type' => $type,
+            'start_time'    => $type === 'datetime' ? $validated['start_time'] : null,
+            'end_time'      => $type === 'datetime' ? $validated['end_time'] : null,
+            'schedule_days' => null,
+        ];
+
+        if ($type === 'multi_day') {
+            $days = collect($validated['schedule_days'])->sortBy('date')->values();
+            $schedule['schedule_days'] = $days->map(fn ($day) => [
+                'date'       => $day['date'],
+                'start_time' => $day['start_time'] ?? null,
+                'end_time'   => $day['end_time'] ?? null,
+            ])->all();
+            $schedule['start_date'] = $days->first()['date'];
+            $schedule['end_date'] = $days->last()['date'];
+        }
+
+        return array_merge($validated, $schedule);
+    }
+
     /**
      * Display a listing of activities.
      */
@@ -36,6 +115,7 @@ class ActivityController extends Controller
         $request->validate([
             'start_date_from' => 'nullable|date',
             'end_date_to' => 'nullable|date|after_or_equal:start_date_from',
+            'contains_data' => 'nullable|in:0,1,unset',
         ]);
 
         // Start query
@@ -52,9 +132,11 @@ class ActivityController extends Controller
             'title',
             'activity_type',
             'venue',
+            'parent_venue',
             'status',
             'start_date_from',
-            'end_date_to'
+            'end_date_to',
+            'contains_data'
         ]);
 
         // Apply filters
@@ -71,6 +153,10 @@ class ActivityController extends Controller
 
         if ($request->filled('venue')) {
             $query->where('venue', 'ilike', '%' . $request->venue . '%');
+        }
+
+        if ($request->filled('parent_venue')) {
+            $query->where('parent_venue', $request->parent_venue);
         }
 
         // Fixed status filter logic
@@ -99,6 +185,10 @@ class ActivityController extends Controller
         if ($request->filled('end_date_to')) {
             // whereDate() can't take a raw expression in Laravel 12 — compare the cast date directly
             $query->whereRaw('COALESCE(end_date, start_date)::date <= ?', [$request->end_date_to]);
+        }
+
+        if ($request->filled('contains_data')) {
+            $query->containsData($request->contains_data);
         }
 
         // Get paginated results
@@ -161,9 +251,9 @@ class ActivityController extends Controller
                 'activity_title_ar' => 'required|string|max:255',
                 'activity_type' => 'required|string|max:100',
                 'projects' => 'nullable|array',
-                'start_date' => 'required|date',
-                'end_date' => 'nullable|date|after_or_equal:start_date',
+                ...$this->scheduleRules($request),
                 'venue' => 'nullable|string|max:255',
+                'parent_venue' => ['nullable', Rule::in(Venues::parents())],
                 'content_network' => 'nullable|string',
                 'experts' => 'nullable|string',
                 'rp_component_id' => 'nullable|exists:rp_components,rp_components_id',
@@ -180,9 +270,12 @@ class ActivityController extends Controller
                 'focal_points.required' => 'Please select at least one data focal point.',
                 'focal_points.min'      => 'Please select at least one data focal point.',
                 'activity_title_ar.required' => 'The Arabic activity title is required.',
+                ...self::SCHEDULE_MESSAGES,
             ], [
                 'maximum_capacity' => 'estimated number of participants',
+                ...self::SCHEDULE_ATTRIBUTES,
             ]);
+            $validated = $this->withSchedule($validated);
 
             $rpActivities = $request->input('rp_activities', []);
             $projects = $request->input('projects', []);
@@ -317,8 +410,15 @@ class ActivityController extends Controller
                 $this->notifyPresidentInvolved($activity);
             }
 
+            // Public/engagement events and courses also go on the organization's Outlook calendars
+            $failedCalendar = app(ActivityCalendarService::class)->publish($activity);
+            $message = 'Activity created successfully.';
+            if ($failedCalendar) {
+                $message .= " However, it could not be added to the {$failedCalendar}; please add it manually.";
+            }
+
             return redirect()->route('activities.index')
-                ->with('success', 'Activity created successfully.');
+                ->with('success', $message);
 
         } catch (\Illuminate\Validation\ValidationException $e) {
             // Let Laravel show the field errors under each input (e.g. missing Arabic title)
@@ -684,9 +784,9 @@ class ActivityController extends Controller
             'activity_title_ar' => 'required|string|max:255',
             'activity_type' => 'required|string|max:100',
             'projects' => 'nullable|array',
-            'start_date' => 'required|date',
-            'end_date' => 'nullable|date|after_or_equal:start_date',
+            ...$this->scheduleRules($request),
             'venue' => 'nullable|string|max:255',
+            'parent_venue' => ['nullable', Rule::in(Venues::parents())],
             'content_network' => 'nullable|string',
             'experts' => 'nullable|string',
             'action_plan_id' => 'nullable|exists:action_plans,action_plan_id',
@@ -704,9 +804,12 @@ class ActivityController extends Controller
             'focal_points.required' => 'Please select at least one data focal point.',
             'focal_points.min'      => 'Please select at least one data focal point.',
             'activity_title_ar.required' => 'The Arabic activity title is required.',
+            ...self::SCHEDULE_MESSAGES,
         ], [
             'maximum_capacity' => 'estimated number of participants',
+            ...self::SCHEDULE_ATTRIBUTES,
         ]);
+        $validated = $this->withSchedule($validated);
         
         $rpActivities = $request->input('rp_activities', []);
         $focalPoints = $request->input('focal_points', []);
@@ -863,6 +966,20 @@ class ActivityController extends Controller
 
         return redirect()->route('activities.index')
             ->with('success', 'Activity updated successfully.');
+    }
+
+    /**
+     * Save the "Contains data" dropdown (Yes / No data / not set) of one row in the activities index (AJAX).
+     */
+    public function updateContainsData(Request $request, $id): JsonResponse
+    {
+        $activity = Activity::findOrFail($id);
+        $this->authorize('update', $activity);
+
+        $validated = $request->validate(['contains_data' => 'present|nullable|boolean']);
+        $activity->update($validated);
+
+        return response()->json(['success' => true, 'contains_data' => $activity->contains_data]);
     }
 
     /**
@@ -1273,6 +1390,7 @@ class ActivityController extends Controller
         $request->validate([
             'start_date_from' => 'nullable|date',
             'end_date_to' => 'nullable|date|after_or_equal:start_date_from',
+            'contains_data' => 'nullable|in:0,1,unset',
         ]);
 
         try {
@@ -1280,9 +1398,11 @@ class ActivityController extends Controller
                 'title' => $request->title,
                 'activity_type' => $request->activity_type,
                 'venue' => $request->venue,
+                'parent_venue' => $request->parent_venue,
                 'status' => $request->status,
                 'start_date_from' => $request->start_date_from,
                 'end_date_to' => $request->end_date_to,
+                'contains_data' => $request->contains_data,
             ];
             
             $fileName = 'activities_export_' . date('Y-m-d_His') . '.xlsx';

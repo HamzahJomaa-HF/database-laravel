@@ -780,15 +780,23 @@
 <select class="filter-select" id="venueFilter">
     <option value="">All Venues</option>
     @php
-        // Get unique venues from activities
-        $venues = \App\Models\Activity::whereNotNull('venue')
+        // Venues in use, grouped by parent venue
+        $venueGroups = \App\Models\Activity::whereNotNull('venue')->where('venue', '!=', '')
                     ->distinct()
-                    ->pluck('venue');
+                    ->orderBy('venue')
+                    ->get(['venue', 'parent_venue'])
+                    ->groupBy(fn ($a) => $a->parent_venue ?: 'Other')
+                    ->sortKeys();
     @endphp
-    @foreach($venues as $venue)
-        <option value="{{ $venue }}" {{ request('venue') == $venue ? 'selected' : '' }}>
-            {{ $venue }}
-        </option>
+    @foreach($venueGroups as $parent => $items)
+        <optgroup label="{{ $parent }}">
+            @if($parent !== 'Other')
+                <option value="parent:{{ $parent }}" {{ request('venue') === 'parent:' . $parent ? 'selected' : '' }}>All {{ $parent }}</option>
+            @endif
+            @foreach($items->pluck('venue')->unique() as $venue)
+                <option value="{{ $venue }}" {{ request('venue') == $venue ? 'selected' : '' }}>{{ $venue }}</option>
+            @endforeach
+        </optgroup>
     @endforeach
 </select>
     

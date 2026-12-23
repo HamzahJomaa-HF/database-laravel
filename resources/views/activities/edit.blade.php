@@ -136,6 +136,8 @@
                                                     'Capacity Building' => 'Capacity Building - بناء القدرات',
                                                     'Policies & Plans' => 'Policies & Plans - السياسات والخطط',
                                                     'Engagement Event' => 'Engagement Event - فعالية تفاعلية',
+                                                    'Public Event' => 'Public Event – فعالية عامة',
+                                                    'Private Event' => 'Private Event – فعالية خاصة',
                                                     'Overview' => 'Overview - نظرة عامة',
                                                     'Field Activity' => 'Field Activity - نشاط ميداني',
                                                     'Research Activity' => 'Research Activity - نشاط بحثي',
@@ -285,101 +287,9 @@
     </div>
     <div class="section-body">
         <div class="row g-3">
-            {{-- Row 1 --}}
-            <div class="col-md-6">
-                <label for="start_date" class="form-label fw-semibold">
-                    Start Date <span class="text-danger">*</span>
-                </label>
-                <input type="date" name="start_date" id="start_date" 
-                       class="form-control @error('start_date') is-invalid @enderror" 
-                       value="{{ old('start_date', $activity->start_date ? \Carbon\Carbon::parse($activity->start_date)->format('Y-m-d') : '') }}" 
-                       required>
-                @error('start_date')
-                    <div class="invalid-feedback d-block">{{ $message }}</div>
-                @enderror
-            </div>
+            @include('activities.partials.schedule-fields')
 
-            <div class="col-md-6">
-                <label for="end_date" class="form-label fw-semibold">End Date</label>
-                <input type="date" name="end_date" id="end_date" 
-                       class="form-control @error('end_date') is-invalid @enderror" 
-                       value="{{ old('end_date', $activity->end_date ? \Carbon\Carbon::parse($activity->end_date)->format('Y-m-d') : '') }}">
-                @error('end_date')
-                    <div class="invalid-feedback d-block">{{ $message }}</div>
-                @enderror
-            </div>
-            {{-- Row 2 - Venue --}}
-            <div class="col-md-12">
-                <label for="venue_select" class="form-label fw-semibold">Venue</label> test {{  $activity->venue }}
-                <select name="venue_select" id="venue_select" 
-                       class="form-control form-select @error('venue') is-invalid @enderror">
-                    <option value="">Select Venue</option>
-                    @php
-                        $venues = [
-                            'HF Beirut Office - Brown Meeting Room',
-                            'HF Beirut Office - Red Meeting Room',
-                            'HF Beirut Office - Black Meeting Room',
-                            'HF Beirut Office - Enmaeya Meeting Room',
-                            'HF Beirut Office - Enmaeya Studio',
-                            'National State Academy - Assembly Hall',
-                            'National State Academy - Conference Room',
-                            'National State Academy - Meeting Room',
-                            'Rafic Hariri High School - Campus',
-                            'Rafic Hariri High School - Theater',
-                            'Rafic Hariri High School - Library',
-                            'Rafic Hariri High School - Houssam Hariri Basketball Court',
-                            'Hajj Bahaa Hariri High School - Campus',
-                            'Hajj Bahaa Hariri High School - Theater',
-                            'Outreach & Leadership Academy',
-                            'Khan El Franj',
-                            'Hariri Social & Medical Center',
-                            'HF Local Community Center - Old Saida',
-                            'HF Local Community Center - Taamir Ein El Hilweh',
-                            'HF Local Community Center - Helalieh',
-                            'HF Vocational & Technical Training Center',
-                            'Cisco Academy for Digital Skills & Artificial Intelligence',
-                            'Online',
-                            'Other'
-                        ];
-                        
-                        // Get current venue from database
-                        $currentVenue = old('venue', $activity->venue);
-                        $isCustomVenue = $currentVenue && !in_array($currentVenue, $venues);
-                        
-                        // If custom venue, we'll show "Other" as selected
-                        $displayValue = $isCustomVenue ? 'Other' : $currentVenue;
-                    @endphp
-                    
-                    @foreach($venues as $venue)
-                        <option value="{{ $venue }}" {{ $displayValue == $venue ? 'selected' : '' }}>
-                            {{ $venue }}
-                        </option>
-                    @endforeach
-                </select>
-                @error('venue')
-                    <div class="invalid-feedback d-block">{{ $message }}</div>
-                @enderror
-            </div>
-
-            {{-- Row 3 - Custom Venue Input (only shows when "Other" is selected) --}}
-            <div class="col-md-12" id="customVenueContainer" style="display: {{ $isCustomVenue ? 'block' : 'none' }};">
-                <label for="custom_venue" class="form-label fw-semibold">Custom Venue <span class="text-danger">*</span></label>
-                <input type="text" name="custom_venue" id="custom_venue" 
-                       class="form-control @error('custom_venue') is-invalid @enderror" 
-                       value="{{ $isCustomVenue ? $currentVenue : old('custom_venue') }}" 
-                       placeholder="Enter custom venue name"
-                       {{ $isCustomVenue ? '' : 'disabled' }}>
-                @error('custom_venue')
-                    <div class="invalid-feedback d-block">{{ $message }}</div>
-                @enderror
-                <div class="form-text">
-                    <i class="bi bi-info-circle me-1"></i>
-                    Please specify the venue name when selecting "Other"
-                </div>
-            </div>
-            
-            {{-- Hidden input to store the final venue value --}}
-            <input type="hidden" name="venue" id="venue_hidden" value="{{ $currentVenue }}">
+            @include('activities.partials.venue-fields')
         </div>
     </div>
 </div>

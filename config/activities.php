@@ -97,6 +97,62 @@ return [
         'from_address' => env('NOTIFICATION_FROM_ADDRESS', env('MAIL_FROM_ADDRESS')),
         'from_name'    => env('NOTIFICATION_FROM_NAME', env('MAIL_FROM_NAME', env('APP_NAME'))),
         'reminder_cc'  => env('FOCAL_POINT_REMINDER_CC', ''),
+        // Page opened by the "Enter participant data" button in the data reminder email
+        'data_entry_url' => env('DATA_ENTRY_URL', 'https://nova.hariri-foundation.com/activity-users'),
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Daily data reminder (activities:send-data-reminders)
+    |--------------------------------------------------------------------------
+    |
+    | Only activities that ended on or after start_date are reminded, so old
+    | activities don't flood the focal points.
+    |
+    */
+
+    'data_reminder' => [
+        'start_date' => env('DATA_REMINDER_START_DATE', '2026-12-23'),
+        'time'       => '09:00',
+        'timezone'   => 'Asia/Beirut',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Outlook calendars
+    |--------------------------------------------------------------------------
+    |
+    | A newly created activity of a listed type (English part of the label) is
+    | added to the matching calendar through Microsoft Graph (MSGRAPH_* app).
+    | The calendars belong to Microsoft 365 groups, which an app can't write to,
+    | so the event is created in the organizer mailbox and the group is invited.
+    | The app needs Calendars.ReadWrite on the organizer mailbox only.
+    |
+    */
+
+    'calendar_organizer' => env('HF_CALENDAR_ORGANIZER', 'no-reply@hariri-foundation.org'),
+
+    // Azure app that creates the events; each empty value falls back to the email app (MSGRAPH_*)
+    'calendar_app' => [
+        'tenant_id' => env('HF_CALENDAR_TENANT_ID') ?: env('MSGRAPH_TENANT_ID'),
+        'client_id' => env('HF_CALENDAR_CLIENT_ID') ?: env('MSGRAPH_CLIENT_ID'),
+        'client_secret' => env('HF_CALENDAR_CLIENT_SECRET') ?: env('MSGRAPH_CLIENT_SECRET'),
+    ],
+
+    'calendars' => [
+        'public_event' => [
+            'activity_types' => ['Public Event', 'Engagement Event'],
+            'label' => 'HF Calendar',
+            'mailbox' => env('HF_CALENDAR_MAILBOX', 'haririfoundationcalendar@hariri-foundation.org'),
+        ],
+        'course' => [
+            'activity_types' => ['Course'],
+            'label' => 'HF Trainings & Courses calendar',
+            'mailbox' => env('HF_TRAINING_CALENDAR_MAILBOX', 'hftrainingscourses@hariri-foundation.org'),
+        ],
+    ],
+
+    // Windows time zone name for Beirut
+    'calendar_timezone' => 'Middle East Standard Time',
 
 ];

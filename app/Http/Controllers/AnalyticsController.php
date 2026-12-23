@@ -96,6 +96,10 @@ class AnalyticsController extends Controller
         $participationByType = ActivityUser::selectRaw("COALESCE(NULLIF(type,''),'Unknown') as label, COUNT(*) as cnt")
             ->groupBy('label')->orderByDesc('cnt')->limit(10)->get();
 
+        $participationByGender = ActivityUser::join('users', 'activity_users.user_id', '=', 'users.user_id')
+            ->selectRaw("COALESCE(NULLIF(users.gender,''),'Unknown') as label, COUNT(*) as cnt")
+            ->groupBy('label')->orderByDesc('cnt')->get();
+
         // ── FINANCIALS ─────────────────────────────────────────────
         $financialsByType = ActivityFinancial::selectRaw(
             "financial_type as label, COUNT(*) as cnt, COALESCE(SUM(amount),0) as total"
@@ -174,7 +178,7 @@ class AnalyticsController extends Controller
             'usersByGender','usersBySector','usersByOrgType',
             'usersByEmployment','usersByMarital','usersHighProfile','usersByMonth',
             'activitiesByType','activitiesByNetwork','activitiesByMonth','topActivitiesByParticipants',
-            'participationOverview','participationByCop','participationByType',
+            'participationOverview','participationByCop','participationByType','participationByGender',
             'financialsByType','financialsByStatus','financialsByMonth',
             'omtBreakdown','medicineByDisease','hospitalByOperation',
             'educationByLevel','educationByInstitution',

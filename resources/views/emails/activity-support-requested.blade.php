@@ -25,6 +25,9 @@
                             <p style="margin:0;"><strong>Content Network:</strong> {{ $activity->content_network }}</p>
                             <p style="margin:0;"><strong>Start Date:</strong> {{ optional($activity->start_date)->format('Y-m-d') }}</p>
                             <p style="margin:0;"><strong>End Date:</strong> {{ optional($activity->end_date)->format('Y-m-d') }}</p>
+                            @foreach($activity->scheduleLines() as $line)
+                            <p style="margin:0;">{{ $line }}</p>
+                            @endforeach
                             <p style="margin:0;"><strong>Venue:</strong> {{ $activity->venue }}</p>
                             <p style="margin:0 0 16px;"><strong>Estimated Number of Participants:</strong> {{ $activity->maximum_capacity }}</p>
 

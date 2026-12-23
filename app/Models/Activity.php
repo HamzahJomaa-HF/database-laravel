@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Venues;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -60,13 +61,21 @@ class Activity extends Model
         'target_cop',
         'operational_support',
         'venue',
+        'parent_venue',
        'maximum_capacity',
         'created_by',
+        'contains_data',
+        'schedule_type',
+        'start_time',
+        'end_time',
+        'schedule_days',
     ];
 
     protected $casts = [
         'start_date' => 'date',
         'end_date'   => 'date',
+        'contains_data' => 'boolean',
+        'schedule_days' => 'array',
         // operational_support: see the accessor/mutator below (handles legacy double-encoded JSON)
          'projects' => 'array',
         'rp_activities' => 'array', 
@@ -76,6 +85,15 @@ class Activity extends Model
     protected static function boot()
     {
         parent::boot();
+
+        // A listed venue always gets its parent from config/venues.php; a custom one keeps the chosen parent
+        static::saving(function ($activity) {
+            if (blank($activity->venue)) {
+                $activity->parent_venue = null;
+            } elseif ($activity->isDirty('venue') || $activity->isDirty('parent_venue')) {
+                $activity->parent_venue = Venues::parentOf($activity->venue) ?? $activity->parent_venue;
+            }
+        });
 
         static::creating(function ($activity) {
             if (empty($activity->activity_id)) {
@@ -265,6 +283,51 @@ class Activity extends Model
             'activity_id',
             'rp_focalpoints_id'
         )->withTimestamps();
+    }
+
+    /**
+     * Times of the activity, ready to display. Empty when it only has dates.
+     *
+     * @return string[] e.g. ["9:00 AM – 1:00 PM every day"] or ["Day 1: 21 Dec 2026, 9:00 AM – 1:00 PM", ...]
+     */
+    public function scheduleLines(): array
+    {
+        $hours = fn ($start, $end) => $start && $end
+            ? date('g:i A', strtotime($start)) . ' – ' . date('g:i A', strtotime($end))
+            : null;
+
+        if ($this->schedule_type === 'datetime') {
+            $severalDays = $this->end_date && $this->end_date->gt($this->start_date);
+
+            return [$hours($this->start_time, $this->end_time) . ($severalDays ? ' every day' : '')];
+        }
+
+        if ($this->schedule_type === 'multi_day') {
+            return collect($this->schedule_days)->values()->map(fn ($day, $i) => implode(', ', array_filter([
+                'Day ' . ($i + 1) . ': ' . date('d M Y', strtotime($day['date'])),
+                $hours($day['start_time'] ?? null, $day['end_time'] ?? null),
+            ])))->all();
+        }
+
+        return [];
+    }
+
+    /** Filter on one exact venue, or on a whole parent venue with "parent:<name>". */
+    public function scopeAtVenue($query, string $value)
+    {
+        return str_starts_with($value, 'parent:')
+            ? $query->where('parent_venue', substr($value, 7))
+            : $query->whereRaw('LOWER(TRIM(venue)) = ?', [mb_strtolower(trim($value))]);
+    }
+
+    /** Filter on the "Contains Data" dropdown: '1' = yes, '0' = no data, 'unset' = not set. */
+    public function scopeContainsData($query, ?string $value)
+    {
+        return match ($value) {
+            '1', '0' => $query->where('contains_data', $value === '1'),
+            'unset'  => $query->whereNull('contains_data'),
+            default  => $query,
+        };
     }
 
     /**

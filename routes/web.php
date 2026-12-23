@@ -366,6 +366,9 @@ Route::prefix('activities')->name('activities.')->group(function () {
     Route::middleware(['hasPermission:Activities.edit,Activities.manage,Activities.full'])
         ->put('/{activity}', [ActivityController::class, 'update'])->name('update');
 
+    Route::middleware(['hasPermission:Activities.edit,Activities.manage,Activities.full'])
+        ->patch('/{activity}/contains-data', [ActivityController::class, 'updateContainsData'])->name('contains-data.update');
+
     Route::middleware(['hasPermission:Activities.bulk_delete,Activities.delete,Activities.manage,Activities.full'])
         ->delete('/bulk/destroy', [ActivityController::class, 'bulkDestroy'])->name('bulk.destroy');
 

@@ -6,6 +6,7 @@ use App\Models\Activity;
 use App\Mail\FocalPointReminder;
 use App\Models\Employee;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -14,8 +15,10 @@ use Illuminate\Support\Facades\Mail;
 /**
  * Super Admin report: for every activity, who the focal points are, who
  * created it, and whether its participants (Activity Users) have been
- * imported yet — so missing participant lists can be chased with the
- * responsible focal points.
+ * imported yet. "Imported" means at least one Activity User, whether added one
+ * by one or by bulk import. "Overdue" means the activity has ended. Activities
+ * marked "No data" (contains_data = false) expect no participants, so they never
+ * count as not imported or overdue.
  *
  * Two views of the same (filtered) activities:
  *  - tab=activities    one row per activity
@@ -32,6 +35,7 @@ class FocalPointReportController extends Controller
         $request->validate([
             'start_date' => 'nullable|date',
             'end_date'   => 'nullable|date|after_or_equal:start_date',
+            'month'      => ['nullable', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
         ]);
 
         $tab   = $request->get('tab') === 'focal_points' ? 'focal_points' : 'activities';
@@ -44,21 +48,21 @@ class FocalPointReportController extends Controller
         //    showing the full imported / not-imported split and act as the switch ──
         $kpiQuery = $this->filteredActivities(new Request($request->except('import_status')), $today);
         $kpiRow = DB::query()->fromSub($kpiQuery, 'f')->selectRaw("
-            COUNT(*)                                                         AS total,
-            COUNT(*) FILTER (WHERE participants_count > 0)                   AS imported,
-            COUNT(*) FILTER (WHERE participants_count = 0)                   AS not_imported,
-            COUNT(*) FILTER (WHERE participants_count = 0 AND is_completed)  AS overdue,
-            COALESCE(SUM(participants_count), 0)                             AS participants
-        ")->first();
+            COALESCE(SUM(participants_count), 0) AS participants,
+        " . self::SPLIT)->first();
 
         $kpis = [
             'total'        => (int) $kpiRow->total,
             'imported'     => (int) $kpiRow->imported,
-            'not_imported' => (int) $kpiRow->not_imported,
+            'not_imported' => (int) $kpiRow->not_ended + (int) $kpiRow->overdue,
+            'not_ended'    => (int) $kpiRow->not_ended,
             'overdue'      => (int) $kpiRow->overdue,
+            'no_data'      => (int) $kpiRow->no_data,
             'participants' => (int) $kpiRow->participants,
         ];
-        $kpis['percent'] = $kpis['total'] > 0 ? (int) round($kpis['imported'] * 100 / $kpis['total']) : 0;
+        // Completion is measured over the activities that should have data
+        $kpis['expected'] = $kpis['total'] - $kpis['no_data'];
+        $kpis['percent']  = $this->percent($kpis['imported'], $kpis['expected']);
 
         // ── Tab 1: activities (paginated) ──
         $activities = null;
@@ -72,7 +76,7 @@ class FocalPointReportController extends Controller
                         ->with('employee:employee_id,first_name,last_name,email'),
                 ])
                 // Needs attention first: finished activities with no participants imported
-                ->orderByRaw('(COALESCE(pc.participants_count, 0) = 0 AND COALESCE(activities.end_date, activities.start_date)::date < ?) DESC', [$today])
+                ->orderByRaw('(' . self::STATE . " = 'overdue') DESC", [$today])
                 ->orderByDesc('activities.start_date')
                 ->paginate($request->get('per_page', 25))
                 ->withQueryString();
@@ -81,33 +85,16 @@ class FocalPointReportController extends Controller
         // ── Tab 2: one row per focal point over the filtered activities ──
         $focalPointRows = collect();
         if ($tab === 'focal_points') {
-            $filtered = DB::query()->fromSub((clone $query)->reorder(), 'f')
-                ->select('activity_id', 'participants_count', 'is_completed');
-
-            $focalPointRows = DB::table('activity_focal_points as afp')
-                ->joinSub($filtered, 'f', 'f.activity_id', '=', 'afp.activity_id')
-                ->join('rp_focalpoints as rf', 'rf.rp_focalpoints_id', '=', 'afp.rp_focalpoints_id')
-                ->leftJoin('employees as e', 'e.employee_id', '=', 'rf.employee_id')
-                ->whereNull('afp.deleted_at')
-                ->groupBy('rf.employee_id', 'e.first_name', 'e.last_name', 'e.email', 'rf.name')
-                ->selectRaw("
-                    rf.employee_id,
-                    COALESCE(NULLIF(TRIM(CONCAT(e.first_name, ' ', e.last_name)), ''), rf.name) AS name,
-                    e.email,
-                    COUNT(DISTINCT afp.activity_id)                                                         AS activities,
-                    COUNT(DISTINCT afp.activity_id) FILTER (WHERE f.participants_count > 0)                 AS imported,
-                    COUNT(DISTINCT afp.activity_id) FILTER (WHERE f.participants_count = 0)                 AS not_imported,
-                    COUNT(DISTINCT afp.activity_id) FILTER (WHERE f.participants_count = 0 AND f.is_completed) AS overdue
-                ")
-                ->orderByDesc('overdue')
-                ->orderByDesc('not_imported')
-                ->orderBy('name')
-                ->get()
-                ->map(function ($row) {
-                    $row->percent = $row->activities > 0 ? (int) round($row->imported * 100 / $row->activities) : 0;
-                    return $row;
-                });
+            $focalPointRows = $this->focalPointRows($query);
         }
+
+        // ── Charts: each one ignores its own filter, so the other bars stay
+        //    visible (dimmed) and can be clicked to switch the selection ──
+        $charts = [
+            'months'       => $this->monthlySplit($this->filteredActivities(new Request($request->except('month')), $today)),
+            'types'        => $this->typeSplit($this->filteredActivities(new Request($request->except('activity_type')), $today)),
+            'focal_points' => $this->focalPointRows($this->filteredActivities(new Request($request->except('focal_point')), $today)),
+        ];
 
         // ── Dropdowns ──
         $focalPointEmployees = Employee::whereIn('employee_id', DB::table('rp_focalpoints')
@@ -122,6 +109,9 @@ class FocalPointReportController extends Controller
             ->orderBy('first_name')
             ->get(['employee_id', 'first_name', 'last_name']);
 
+        $activityTypes = Activity::whereNotNull('activity_type')->where('activity_type', '<>', '')
+            ->distinct()->orderBy('activity_type')->pluck('activity_type');
+
         // Active filter chips (label => query key)
         $activeFilters = $this->activeFilterLabels($request, $focalPointEmployees, $creators);
 
@@ -131,8 +121,112 @@ class FocalPointReportController extends Controller
 
         return view('reports.focal-points', compact(
             'tab', 'kpis', 'activities', 'focalPointRows',
-            'focalPointEmployees', 'creators', 'activeFilters', 'today', 'emailRecipients'
+            'focalPointEmployees', 'creators', 'activityTypes', 'activeFilters', 'today', 'emailRecipients', 'charts'
         ));
+    }
+
+    /**
+     * The one state each activity is in. Needs "activities" and the participant
+     * counts joined as "pc"; the single binding is today's date.
+     */
+    private const STATE = "(CASE
+        WHEN COALESCE(pc.participants_count, 0) > 0 THEN 'imported'
+        WHEN activities.contains_data = false THEN 'no_data'
+        WHEN COALESCE(activities.end_date, activities.start_date)::date < ? THEN 'overdue'
+        ELSE 'not_ended' END)";
+
+    /** Columns counting every state (they add up to the total). */
+    private const SPLIT = "
+        COUNT(*)                                             AS total,
+        COUNT(*) FILTER (WHERE import_state = 'imported')    AS imported,
+        COUNT(*) FILTER (WHERE import_state = 'not_ended')   AS not_ended,
+        COUNT(*) FILTER (WHERE import_state = 'overdue')     AS overdue,
+        COUNT(*) FILTER (WHERE import_state = 'no_data')     AS no_data
+    ";
+
+    private function percent(int $part, int $whole): int
+    {
+        return $whole > 0 ? (int) round($part * 100 / $whole) : 0;
+    }
+
+    /** Participants entered per activity. */
+    private function participantCounts()
+    {
+        return DB::table('activity_users')->whereNull('deleted_at')
+            ->selectRaw('activity_id, COUNT(*) AS participants_count')->groupBy('activity_id');
+    }
+
+    /** Activities per start month, with empty months filled in (latest 24 months). */
+    private function monthlySplit($query)
+    {
+        $rows = DB::query()->fromSub($query, 'f')->whereNotNull('start_date')
+            ->selectRaw("to_char(start_date, 'YYYY-MM') AS bucket," . self::SPLIT)
+            ->groupBy('bucket')->orderBy('bucket')->get()->keyBy('bucket');
+
+        if ($rows->isEmpty()) {
+            return collect();
+        }
+
+        $last  = Carbon::createFromFormat('!Y-m', $rows->keys()->last());
+        $month = Carbon::createFromFormat('!Y-m', $rows->keys()->first())->max($last->copy()->subMonths(23));
+
+        $months = collect();
+        for (; $month <= $last; $month = $month->copy()->addMonth()) {
+            $row = $rows->get($month->format('Y-m'));
+            $months->push([
+                'key'       => $month->format('Y-m'),
+                'label'     => $month->format('M Y'),
+                'imported'  => (int) ($row->imported ?? 0),
+                'not_ended' => (int) ($row->not_ended ?? 0),
+                'overdue'   => (int) ($row->overdue ?? 0),
+                'no_data'   => (int) ($row->no_data ?? 0),
+            ]);
+        }
+
+        return $months;
+    }
+
+    /** Activities per activity type, biggest first. */
+    private function typeSplit($query)
+    {
+        return DB::query()->fromSub($query, 'f')
+            ->selectRaw("NULLIF(activity_type, '') AS name," . self::SPLIT)
+            ->groupByRaw("NULLIF(activity_type, '')")
+            ->orderByDesc('total')->orderBy('name')->get();
+    }
+
+    /** One row per data focal point over the given activities, most overdue first. */
+    private function focalPointRows($query)
+    {
+        $filtered = DB::query()->fromSub((clone $query)->reorder(), 'f')
+            ->select('activity_id', 'import_state');
+
+        return DB::table('activity_focal_points as afp')
+            ->joinSub($filtered, 'f', 'f.activity_id', '=', 'afp.activity_id')
+            ->join('rp_focalpoints as rf', 'rf.rp_focalpoints_id', '=', 'afp.rp_focalpoints_id')
+            ->leftJoin('employees as e', 'e.employee_id', '=', 'rf.employee_id')
+            ->whereNull('afp.deleted_at')
+            ->groupBy('rf.employee_id', 'e.first_name', 'e.last_name', 'e.email')
+            // Names only separate people who are not linked to an employee
+            ->groupByRaw('CASE WHEN rf.employee_id IS NULL THEN rf.name END')
+            ->selectRaw("
+                rf.employee_id,
+                COALESCE(NULLIF(TRIM(CONCAT(e.first_name, ' ', e.last_name)), ''), MIN(rf.name)) AS name,
+                e.email,
+                COUNT(DISTINCT afp.activity_id)                                                              AS activities,
+                COUNT(DISTINCT afp.activity_id) FILTER (WHERE f.import_state = 'imported')                   AS imported,
+                COUNT(DISTINCT afp.activity_id) FILTER (WHERE f.import_state IN ('not_ended', 'overdue'))    AS not_imported,
+                COUNT(DISTINCT afp.activity_id) FILTER (WHERE f.import_state = 'overdue')                    AS overdue,
+                COUNT(DISTINCT afp.activity_id) FILTER (WHERE f.import_state = 'no_data')                    AS no_data
+            ")
+            ->orderByDesc('overdue')
+            ->orderByDesc('not_imported')
+            ->orderBy('name')
+            ->get()
+            ->map(function ($row) {
+                $row->percent = $this->percent((int) $row->imported, $row->imported + $row->not_imported);
+                return $row;
+            });
     }
 
     /**
@@ -228,25 +322,21 @@ class FocalPointReportController extends Controller
      */
     private function dataFocalPointsWithPending(string $today)
     {
-        $counts = DB::table('activity_users')->whereNull('deleted_at')
-            ->selectRaw('activity_id, COUNT(*) AS c')->groupBy('activity_id');
-
         return DB::table('activity_focal_points as afp')
             ->join('rp_focalpoints as rf', 'rf.rp_focalpoints_id', '=', 'afp.rp_focalpoints_id')
             ->join('employees as e', 'e.employee_id', '=', 'rf.employee_id')
-            ->join('activities as a', 'a.activity_id', '=', 'afp.activity_id')
-            ->leftJoinSub($counts, 'pc', 'pc.activity_id', '=', 'a.activity_id')
+            ->join('activities', 'activities.activity_id', '=', 'afp.activity_id')
+            ->leftJoinSub($this->participantCounts(), 'pc', 'pc.activity_id', '=', 'activities.activity_id')
             ->whereNull('afp.deleted_at')
-            ->whereNull('a.deleted_at')
+            ->whereNull('activities.deleted_at')
             ->groupBy('e.employee_id', 'e.first_name', 'e.last_name', 'e.email')
             ->selectRaw("
                 e.employee_id,
                 TRIM(CONCAT(e.first_name, ' ', e.last_name)) AS name,
                 e.email,
-                COUNT(DISTINCT a.activity_id) FILTER (WHERE COALESCE(pc.c, 0) = 0) AS pending,
-                COUNT(DISTINCT a.activity_id) FILTER (WHERE COALESCE(pc.c, 0) = 0
-                    AND COALESCE(a.end_date, a.start_date)::date < ?) AS overdue
-            ", [$today])
+                COUNT(DISTINCT activities.activity_id) FILTER (WHERE " . self::STATE . " IN ('not_ended', 'overdue')) AS pending,
+                COUNT(DISTINCT activities.activity_id) FILTER (WHERE " . self::STATE . " = 'overdue') AS overdue
+            ", [$today, $today])
             ->orderByDesc('overdue')
             ->orderByDesc('pending')
             ->orderBy('name')
@@ -260,29 +350,28 @@ class FocalPointReportController extends Controller
      */
     private function summaryFor(string $employeeId, string $today): array
     {
-        $counts = DB::table('activity_users')->whereNull('deleted_at')
-            ->selectRaw('activity_id, COUNT(*) AS c')->groupBy('activity_id');
-
-        $row = DB::table('activities as a')
-            ->leftJoinSub($counts, 'pc', 'pc.activity_id', '=', 'a.activity_id')
-            ->whereNull('a.deleted_at')
+        $states = DB::table('activities')
+            ->leftJoinSub($this->participantCounts(), 'pc', 'pc.activity_id', '=', 'activities.activity_id')
+            ->whereNull('activities.deleted_at')
             ->whereExists(fn ($q) => $q->from('activity_focal_points as afp')
                 ->join('rp_focalpoints as rf', 'rf.rp_focalpoints_id', '=', 'afp.rp_focalpoints_id')
-                ->whereColumn('afp.activity_id', 'a.activity_id')
+                ->whereColumn('afp.activity_id', 'activities.activity_id')
                 ->whereNull('afp.deleted_at')
                 ->where('rf.employee_id', $employeeId))
-            ->selectRaw("
-                COUNT(*)                                          AS total,
-                COUNT(*) FILTER (WHERE COALESCE(pc.c, 0) > 0)     AS imported,
-                COUNT(*) FILTER (WHERE COALESCE(pc.c, 0) = 0)     AS missing,
-                COUNT(*) FILTER (WHERE COALESCE(pc.c, 0) = 0
-                    AND COALESCE(a.end_date, a.start_date)::date < ?) AS overdue,
-                COALESCE(SUM(pc.c), 0)                            AS participants
-            ", [$today])
-            ->first();
+            ->selectRaw(self::STATE . ' AS import_state, COALESCE(pc.participants_count, 0) AS participants_count', [$today]);
 
-        $summary = array_map('intval', (array) $row);
-        $summary['percent'] = $summary['total'] > 0 ? (int) round($summary['imported'] * 100 / $summary['total']) : 0;
+        $row = DB::query()->fromSub($states, 's')
+            ->selectRaw('COALESCE(SUM(participants_count), 0) AS participants, ' . self::SPLIT)->first();
+
+        // "No data" activities have nothing to import, so they are left out
+        $summary = [
+            'total'        => $row->total - $row->no_data,
+            'imported'     => (int) $row->imported,
+            'missing'      => $row->not_ended + $row->overdue,
+            'overdue'      => (int) $row->overdue,
+            'participants' => (int) $row->participants,
+        ];
+        $summary['percent'] = $this->percent($summary['imported'], $summary['total']);
 
         return $summary;
     }
@@ -296,13 +385,14 @@ class FocalPointReportController extends Controller
             ->whereNotExists(fn ($q) => $q->from('activity_users')
                 ->whereColumn('activity_users.activity_id', 'activities.activity_id')
                 ->whereNull('activity_users.deleted_at'))
+            ->where(fn ($q) => $q->whereNull('contains_data')->orWhere('contains_data', true))
             ->selectRaw('activities.*, (COALESCE(end_date, start_date)::date < ?) AS is_completed', [$today])
             ->orderBy('start_date')
             ->get();
     }
 
     /**
-     * Activities with participant counts and an "is_completed" flag, with
+     * Activities with participant counts and their import state, with
      * every filter from the request applied.
      */
     private function filteredActivities(Request $request, string $today)
@@ -320,7 +410,7 @@ class FocalPointReportController extends Controller
             ->selectRaw('COALESCE(pc.participants_count, 0) AS participants_count')
             ->selectRaw('COALESCE(pc.attended_count, 0) AS attended_count')
             ->selectRaw('COALESCE(pc.invited_count, 0) AS invited_count')
-            ->selectRaw('(COALESCE(activities.end_date, activities.start_date)::date < ?) AS is_completed', [$today]);
+            ->selectRaw(self::STATE . ' AS import_state', [$today]);
 
         if ($request->filled('search')) {
             foreach (preg_split('/\s+/', trim($request->search), -1, PREG_SPLIT_NO_EMPTY) as $word) {
@@ -333,13 +423,16 @@ class FocalPointReportController extends Controller
 
         switch ($request->import_status) {
             case 'imported':
-                $query->whereRaw('COALESCE(pc.participants_count, 0) > 0');
+            case 'not_ended': // still running or upcoming, participants not entered yet
+            case 'overdue':   // activity finished, participants still missing
+            case 'no_data':   // marked as having no data to import
+                $query->whereRaw(self::STATE . ' = ?', [$today, $request->import_status]);
                 break;
             case 'not_imported':
-                $query->whereRaw('COALESCE(pc.participants_count, 0) = 0');
+                $query->whereRaw(self::STATE . " IN ('not_ended', 'overdue')", [$today]);
                 break;
-            case 'overdue': // activity finished, participants still missing
-                $query->whereRaw('COALESCE(pc.participants_count, 0) = 0')
+            case 'overdue_imported': // activity finished, participants entered
+                $query->whereRaw(self::STATE . " = 'imported'", [$today])
                       ->whereRaw('COALESCE(activities.end_date, activities.start_date)::date < ?', [$today]);
                 break;
         }
@@ -353,6 +446,14 @@ class FocalPointReportController extends Controller
 
         if ($request->filled('created_by')) {
             $query->where('activities.created_by', $request->created_by);
+        }
+
+        if ($request->filled('activity_type')) {
+            $query->where('activities.activity_type', $request->activity_type);
+        }
+
+        if ($request->filled('month')) {
+            $query->whereRaw("to_char(activities.start_date, 'YYYY-MM') = ?", [$request->month]);
         }
 
         if ($request->filled('start_date')) {
@@ -377,10 +478,15 @@ class FocalPointReportController extends Controller
 
         if ($request->filled('search'))        $labels['search'] = 'Title: "' . $request->search . '"';
         if ($request->filled('import_status')) $labels['import_status'] = [
-            'imported' => 'Participants imported', 'not_imported' => 'Participants not imported', 'overdue' => 'Needs attention',
+            'imported' => 'Imported', 'not_imported' => 'Not imported',
+            'not_ended' => 'Not ended · Not imported',
+            'overdue_imported' => 'Overdue · Imported', 'overdue' => 'Overdue · Not imported',
+            'no_data' => 'No data',
         ][$request->import_status] ?? $request->import_status;
         if ($request->filled('focal_point'))   $labels['focal_point'] = 'Focal point: ' . ($name($focalPointEmployees, $request->focal_point) ?? '—');
         if ($request->filled('created_by'))    $labels['created_by'] = 'Created by: ' . ($name($creators, $request->created_by) ?? '—');
+        if ($request->filled('activity_type')) $labels['activity_type'] = 'Type: ' . $request->activity_type;
+        if ($request->filled('month'))         $labels['month'] = 'Month: ' . Carbon::createFromFormat('!Y-m', $request->month)->format('M Y');
         if ($request->filled('start_date'))    $labels['start_date'] = 'From ' . $request->start_date;
         if ($request->filled('end_date'))      $labels['end_date'] = 'To ' . $request->end_date;
 

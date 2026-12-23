@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Models\Activity;
+use App\Models\ActivityUser;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
@@ -26,7 +27,13 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
 
     public function query()
     {
-        $query = Activity::query()->with(['creator', 'implementationFocalPoints', 'reportingFocalPoints']);
+        $query = Activity::query()
+            ->select('activities.*')
+            ->selectSub(
+                ActivityUser::selectRaw('count(*) > 0')->whereColumn('activity_users.activity_id', 'activities.activity_id'),
+                'data_imported'
+            )
+            ->with(['creator', 'implementationFocalPoints', 'reportingFocalPoints']);
 
         // Scope activities to the logged-in employee's own focal-point assignments,
         // unless they can see all Activities records — matches the scoping applied
@@ -51,6 +58,10 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             $query->where('venue', 'ilike', '%' . $this->filters['venue'] . '%');
         }
 
+        if (!empty($this->filters['parent_venue'])) {
+            $query->where('parent_venue', $this->filters['parent_venue']);
+        }
+
         // Same status rules as ActivityController::index() (day-based; no end_date = one-day activity)
         if (isset($this->filters['status']) && !empty($this->filters['status'])) {
             $today = now()->toDateString();
@@ -72,6 +83,8 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             $query->whereRaw('COALESCE(end_date, start_date)::date <= ?', [$this->filters['end_date_to']]);
         }
 
+        $query->containsData($this->filters['contains_data'] ?? null);
+
         return $query->orderBy('start_date', 'desc');
     }
 
@@ -87,6 +100,7 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             'Start Date',             // Start date
             'End Date',               // End date
             'Venue',                  // Venue/location
+            'Parent Venue',           // Consolidated group (config/venues.php)
             'Activity Type',          // Type of activity
             'Activity Scope',         // Scope (Local/Regional/International)
             'Activity Portfolio',     // Portfolio category
@@ -99,6 +113,9 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             'Reporting Focal Points',  // Documents & submits the activity report
             'Created By',             // Employee who created the activity
             'Created At',             // When the activity was created
+            'Contains Data',          // Yes / No data / Not set, chosen from the activities index
+            'Data Imported',          // Yes when the activity has at least one activity user
+            'Schedule',               // Times / days, when the activity has them
         ];
     }
 
@@ -160,6 +177,7 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             $startDate,                            // Start Date
             $endDate,                              // End Date
             $activity->venue ?? '',                // Venue
+            $activity->parent_venue ?? '',         // Parent Venue
             $activity->activity_type ?? '',        // Activity Type
             $activityScope,                        // Activity Scope
             $portfolios ?: '',                     // Activity Portfolio
@@ -176,6 +194,9 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             $activity->created_at
                 ? $activity->created_at->format('d-M-y H:i')
                 : '',                              // Created At
+            match ($activity->contains_data) { true => 'Yes', false => 'No data', default => 'Not set' }, // Contains Data
+            $activity->data_imported ? 'Yes' : 'No', // Data Imported
+            implode("\n", $activity->scheduleLines()), // Schedule
         ];
     }
     
@@ -206,10 +227,10 @@ class ActivitiesExport implements FromQuery, WithHeadings, WithMapping, WithStyl
                 $event->sheet->getDelegate()->freezePane('A2');
                 
                 // Add filter to the header
-                $event->sheet->getDelegate()->setAutoFilter('A1:R1');
+                $event->sheet->getDelegate()->setAutoFilter('A1:V1');
                 
                 // Set header background color
-                $event->sheet->getDelegate()->getStyle('A1:R1')->getFill()
+                $event->sheet->getDelegate()->getStyle('A1:V1')->getFill()
                     ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
                     ->getStartColor()->setARGB('FFE0E0E0');
             },

@@ -1,0 +1,165 @@
+/* Phone / tablet layout for every Nova page. Loaded after the page styles.
+   Nothing here applies from 992px up, so the desktop design is unchanged. */
+
+.sidebar-toggle,
+.sidebar-backdrop { display: none; }
+
+/* ---------- Tablet and phone: sidebar becomes a slide-in menu ---------- */
+@media (max-width: 991.98px) {
+    .sidebar-wrapper {
+        width: min(var(--sidebar-width), 85vw);
+        height: 100vh;
+        height: 100dvh;
+        padding-top: 0;
+        z-index: 1060;
+        transform: translateX(-100%);
+        visibility: hidden;
+        transition: transform .25s ease, visibility .25s;
+    }
+    body.sidebar-open .sidebar-wrapper { transform: none; visibility: visible; }
+    body.sidebar-open { overflow: hidden; }
+    body.sidebar-open .sidebar-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, .5);
+        z-index: 1055;
+    }
+    .sidebar-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: #1a237e;
+        font-size: 1.6rem;
+    }
+    .top-navbar { left: 0; width: 100%; }
+    .top-navbar .navbar-nav .dropdown-menu { position: absolute; }
+    .main-wrapper { margin-left: 0; min-width: 0; }
+    main[role="main"] { padding: 1rem !important; }
+    main .row { --bs-gutter-x: .75rem; }
+    main[role="main"] .container-fluid { padding-left: 0 !important; padding-right: 0 !important; }
+
+    /* Native select kept hidden behind Select2: must not widen the page */
+    main select.select2-hidden-accessible { width: 1px !important; max-width: 1px !important; min-height: 0 !important; left: 0; }
+
+    /* Wide tables scroll inside their own box, never the whole page */
+    .table-container, .scrollable-grid, .table-responsive {
+        min-width: 0 !important;
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+}
+
+/* ---------- Phone ---------- */
+@media (max-width: 767.98px) {
+    .top-navbar { height: 60px; }
+    .main-wrapper { padding-top: 60px; }
+
+    /* Pages nest several padded containers; keep one small gutter */
+    main[role="main"] { padding: .75rem !important; min-width: 0; }
+    main[role="main"] .container-fluid,
+    main[role="main"] .container { padding-left: 0 !important; padding-right: 0 !important; }
+    main .dashboard-content { padding: 0 !important; }
+    main .card-body.p-4, main .card-body.p-5 { padding: 1rem !important; }
+    main .row > * { min-width: 0; }
+
+    main h1, main .h1, main .h2 { font-size: 1.4rem; }
+    main h2 { font-size: 1.25rem; }
+    main { overflow-wrap: break-word; }
+    main img, main video, main canvas, main iframe { max-width: 100%; }
+
+    /* Headers, toolbars and button groups wrap instead of overflowing */
+    main .d-flex:not(.flex-nowrap):not(.flex-column) { flex-wrap: wrap; }
+    main .d-flex > * { min-width: 0; max-width: 100%; }
+    main .d-flex.justify-content-between { gap: .5rem; }
+    main .btn { white-space: normal; padding-left: 1rem; padding-right: 1rem; }
+    main .input-group > .btn { white-space: nowrap; }
+    main .action-buttons, main .buttons-wrapper { flex-wrap: wrap; }
+    main td .action-buttons { justify-content: flex-end; }
+    main .action-buttons > *, main .btn-outline { white-space: nowrap; }
+
+    /* Search / filter bars: one control per line */
+    main .search-input-container { min-width: 0 !important; max-width: 100% !important; width: 100%; flex: 1 1 100% !important; }
+    main .filtering-bar-container { flex-direction: column; align-items: stretch !important; }
+    main .filters-container { flex-wrap: wrap; width: 100%; }
+    main .filters-container > * { flex: 1 1 140px; min-width: 0 !important; max-width: 100%; }
+
+    /* 16px stops iPhones zooming into a field on focus; 44px is a comfortable tap size */
+    input:not([type="checkbox"]):not([type="radio"]), select, textarea,
+    .form-control, .form-select, .filter-select, .select2-search__field { font-size: 16px !important; }
+    main .filters-container > div { flex-wrap: wrap; }
+    main .filters-container input[type="date"] { flex: 1 1 120px; min-width: 0 !important; padding-left: .5rem; padding-right: .5rem; }
+    main .form-control, main .form-select, main .filter-select { max-width: 100%; min-height: 44px; }
+    main .btn, main .pagination-button, main .pagination-nav-button { min-height: 40px; }
+    main .btn-sm { min-width: 40px; }
+    main .form-check-input { width: 1.25em; height: 1.25em; }
+    .select2-container { width: 100% !important; max-width: 100%; }
+    main .select2-container .select2-selection { min-height: 44px; }
+    main .select2-container .select2-selection--single { display: flex; align-items: center; }
+    main .select2-container .select2-selection--single .select2-selection__rendered { flex: 1 1 auto; min-width: 0; }
+    main .select2-container .select2-selection--single .select2-selection__arrow { top: 50%; transform: translateY(-50%); }
+    main .phone-input-container { min-width: 0; }
+    main .phone-input { min-width: 0; flex: 1 1 0; width: 100%; }
+    main .select2-container .select2-selection--single .select2-selection__clear { order: 2; margin-right: 1.75rem; }
+    main .charts-grid, main .chart-grid { grid-template-columns: minmax(0, 1fr) !important; }
+
+    /* Tabs scroll sideways on one line */
+    main .nav-tabs, main .nav-pills { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
+    main .nav-tabs .nav-link, main .nav-pills .nav-link { white-space: nowrap; }
+
+    main .pagination-container { flex-direction: column; align-items: center; gap: .75rem; }
+    main .pagination-numbers { flex-wrap: wrap; justify-content: center; }
+
+    /* Dialogs and toasts */
+    .modal-dialog { margin: .5rem; max-width: none; }
+    .modal-footer { flex-wrap: wrap; }
+    .toast-container { left: 0; right: 0; }
+    .toast { min-width: 0 !important; width: 100%; max-width: 100%; }
+    .dropdown-menu { max-width: calc(100vw - 1.5rem); }
+    .dropdown-item { white-space: normal; }
+
+    /* No hover "jump" on touch */
+    .card:hover, .nav-link:hover { transform: none; }
+
+    /* Lists: each row becomes a card, with the column name beside each value.
+       mobile.js adds .stack-table and the data-label attributes. */
+    table.stack-table, table.stack-table tbody, table.stack-table tr, table.stack-table td { display: block; width: 100% !important; }
+    table.stack-table { min-width: 0 !important; }
+    table.stack-table thead { display: none; }
+    table.stack-table.has-select-all thead { display: block; }
+    table.stack-table.has-select-all thead tr { display: block; background: transparent; }
+    table.stack-table.has-select-all thead th { display: none; }
+    table.stack-table.has-select-all thead th.select-all-cell {
+        display: flex; align-items: center; gap: .5rem; width: 100% !important; padding: .75rem 1rem; text-align: left !important;
+    }
+    table.stack-table.has-select-all thead th.select-all-cell::after { content: "Select all"; }
+    table.stack-table tbody tr {
+        border: 1px solid #dee2e6; border-radius: 10px; margin: 0 0 .75rem; padding: .25rem 0; background: #fff; overflow: hidden;
+    }
+    table.stack-table tbody td {
+        position: relative !important; left: auto !important; min-height: 2.9rem; min-width: 0; max-width: none !important;
+        padding: .55rem .875rem .55rem 38% !important; border: 0; border-bottom: 1px solid #f1f3f5;
+        text-align: right !important; white-space: normal !important;
+    }
+    table.stack-table tbody td:last-child { border-bottom: 0; }
+    table.stack-table tbody td::before {
+        content: attr(data-label); position: absolute; left: .875rem; top: .65rem; width: calc(38% - 1.4rem);
+        text-align: left; font-weight: 600; font-size: .78rem; line-height: 1.3; color: #6c757d;
+    }
+    table.stack-table tbody td:not([data-label]) { padding-left: .875rem !important; }
+    table.stack-table tbody td:not([data-label])::before { content: none; }
+    table.stack-table tbody td[colspan]:not([colspan="1"]) { text-align: center !important; }
+    table.stack-table tbody td[data-label] .d-flex:not(.flex-column) { justify-content: flex-end; }
+    table.stack-table tbody td[data-label] > div { justify-content: flex-end; }
+    table.stack-table tbody td[data-label] .flex-column { align-items: flex-end; }
+    table.stack-table tbody td[data-label] .text-center { text-align: right !important; }
+    table.stack-table tbody td > .form-check { display: inline-block; min-height: 0; margin: 0; }
+    table.stack-table tbody td > select { display: inline-block; width: auto; min-width: 110px; }
+}
